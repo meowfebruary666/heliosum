@@ -3,44 +3,78 @@ import WebKit
 
 /// Safari's compact layout: Back, the address and a menu in one row at the bottom.
 /// It shrinks while reading. Swipe sideways to change tabs, or up to see all of them.
+///
+/// The row is always the same views. Their sizes follow `stage`, so nothing is swapped while the bar changes shape.
 struct BottomBar: View {
     @ObservedObject var browser: Browser
     let web: BrowserTab
+    let stage: Stage
     @Binding var draft: String
     @Binding var editing: Bool
-    @Binding var minimized: Bool
     @Binding var menu: BarMenu?
     let content: MenuContent
     @Environment(\.theme) private var theme
-    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGFloat = 0
+    @State private var room: CGFloat = 0
+    @State private var label: CGFloat = 0
+    @State private var axis: Axis?
+    @GestureState private var touching = false
 
-    private var small: Bool { minimized && !editing }
+    /// Height of the pill.
+    private static let pill: CGFloat = 34
+
+    private var shrink: CGFloat { editing ? 0 : stage.collapse }
+    private var small: Bool { shrink > 0.5 }
+    private var height: CGFloat { mix(theme.control, Self.pill, shrink) }
 
     var body: some View {
+        let gap: CGFloat = theme.docked ? 2 : 8
+        let button = max(theme.control, 44)
+        let left = button * (web.canGoForward ? 2 : 1)
+        let hidden = editing ? 1 : shrink
+        let full = room - (left + gap) * (1 - hidden) - (button + gap) * (1 - shrink)
+        let pill = min(label * 0.88 + 40, 280)
         SurfaceGroup {
-            HStack(spacing: theme.docked ? 2 : 8) {
-                if !small && !editing { navigation }
-                address
-                if !small && !editing { menuButton }
-                if editing {
-                    Button("Cancel", systemImage: "xmark") { editing = false }.buttonStyle(IconStyle(icon: BarIcon()))
-                }
-            }.buttonStyle(PressStyle())
+            HStack(spacing: 0) {
+                navigation.modifier(Tucked(amount: hidden, width: left, gap: gap, edge: .trailing))
+                address.frame(width: room > 0 ? max(mix(full, pill, shrink), 0) : nil)
+                ZStack {
+                    if editing {
+                        Button("Cancel", systemImage: "xmark") { editing = false }.buttonStyle(IconStyle(icon: BarIcon()))
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    } else {
+                        menuButton.transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+                }.modifier(Tucked(amount: shrink, width: button, gap: gap, edge: .leading))
+            }
+            .buttonStyle(PressStyle())
+            .frame(height: height)
         }
         // Menu icons are the color of their text.
         .tint(theme.text)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        .background {
+            Text(host).font(theme.label(.subheadline)).lineLimit(1).fixedSize().hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { label = $0 }
+                .accessibilityHidden(true)
+        }
+        .animation(theme.move, value: editing)
+        .animation(theme.move, value: web.canGoForward)
         .frame(maxWidth: 640)
         .padding(.horizontal, theme.docked ? 8 : 16)
         .padding(.top, 6)
-        .padding(.bottom, theme.docked || editing ? 6 : -6)
+        .padding(.bottom, editing ? 6 : theme.docked ? 6 - 8 * shrink : -6 - 6 * shrink)
         .frame(maxWidth: .infinity)
         .background {
             if theme.docked {
                 theme.bar.overlay(alignment: .top) { theme.outline.frame(height: 0.5) }.ignoresSafeArea(edges: .bottom)
             }
         }
+        .offset(y: stage.away * 70 - stage.pull * 90).opacity((1 - min(stage.pull * 2.5, 1)) * (1 - stage.away))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
+
+    private func mix(_ from: CGFloat, _ to: CGFloat, _ part: CGFloat) -> CGFloat { from + (to - from) * part }
 
     // MARK: Buttons
 
@@ -58,6 +92,7 @@ struct BottomBar: View {
             if web.canGoForward {
                 Button("Forward", systemImage: theme.kind == .glass ? "chevron.forward" : "arrow.forward") { web.goForward() }
                     .buttonStyle(IconStyle(icon: BarIcon(surface: false)))
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
         }
         .modifier(FloatingSurface())
@@ -71,66 +106,55 @@ struct BottomBar: View {
             // Keep the order when the menu opens upwards.
             .menuOrder(.fixed)
         } else {
-            Button("Menu", systemImage: "ellipsis") { menu = .main }.buttonStyle(IconStyle(icon: BarIcon()))
+            Button("Menu", systemImage: "ellipsis") { menu = .main }.buttonStyle(IconStyle(icon: BarIcon(strong: true)))
         }
     }
 
     // MARK: Address
 
     private var address: some View {
-        Group {
+        ZStack {
             if editing {
-                AddressField(browser: browser, draft: $draft, editing: $editing)
-            } else if small {
-                Button { withAnimation(.snappy) { minimized = false } } label: {
-                    Text(host).font(theme.label(.footnote)).foregroundStyle(theme.text).lineLimit(1).truncationMode(.head)
-                        .padding(.horizontal, 18).frame(maxWidth: 260).fixedSize().frame(height: 32).contentShape(Rectangle())
-                }.accessibilityLabel("Show address bar").accessibilityValue(host).accessibilityIdentifier("minimized")
+                AddressField(browser: browser, draft: $draft, editing: $editing).transition(.opacity)
             } else {
-                resting
+                resting.transition(.opacity)
             }
         }
-        .frame(maxWidth: small ? nil : .infinity)
-        .frame(height: small ? 32 : theme.control)
-        .overlay(alignment: .bottomLeading) { LoadingLine(loading: web.isLoading, progress: web.estimatedProgress) }
+        .frame(maxWidth: .infinity).frame(height: height)
+        .overlay(alignment: .bottomLeading) {
+            LoadingLine(loading: web.isLoading, progress: web.estimatedProgress)
+                .padding(.horizontal, theme.kind == .nothing || theme.kind == .material ? theme.radius * 0.8 : 0)
+        }
         .clipShape(RoundedRectangle(cornerRadius: theme.radius))
         .modifier(Surface(radius: theme.radius))
-        .offset(x: drag * 0.5)
         .highPriorityGesture(swipe, including: editing ? .subviews : .all)
+        .onChange(of: touching) { if !touching { release() } }
     }
 
     private var host: String { browser.url.flatMap { Address($0.absoluteString)?.host } ?? "New Tab" }
 
     private var resting: some View {
         HStack(spacing: 0) {
-            if let url = browser.url {
-                PageMenu(browser: browser, web: web, url: url, menu: $menu, content: content)
-            } else {
-                Image(systemName: browser.tab.private ? "sunglasses" : "magnifyingglass").modifier(FieldIcon())
-                    .accessibilityHidden(true)
-            }
-            Button {
-                draft = browser.url?.absoluteString ?? ""
-                withAnimation(.snappy) { editing = true }
-            } label: {
-                Group {
-                    if browser.url == nil {
-                        Text("Search or type URL").foregroundStyle(theme.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        // Long hosts lose their beginning, so the real domain always stays visible.
-                        Text(host).truncationMode(.head).foregroundStyle(theme.text)
-                    }
+            Group {
+                if let url = browser.url {
+                    PageMenu(browser: browser, web: web, url: url, menu: $menu, content: content)
+                } else {
+                    Image(systemName: browser.tab.private ? "sunglasses" : "magnifyingglass").modifier(FieldIcon())
+                        .accessibilityHidden(true)
                 }
-                .font(theme.label(.subheadline)).lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            }.modifier(Tucked(amount: shrink, width: 44, gap: 0, edge: .leading))
+            Button {
+                if small { withAnimation(theme.move) { stage.collapse = 0 } } else { edit() }
+            } label: {
+                title.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }
-            .accessibilityLabel("Address").accessibilityValue(browser.url?.host ?? "Search or type URL")
+            .accessibilityLabel(small ? "Show address bar" : "Address")
+            .accessibilityValue(browser.url?.host ?? "Search or type URL")
             .accessibilityHint("Swipe sideways to change tabs or up to see all tabs")
             .accessibilityAction(named: "All Tabs", content.overview)
             .accessibilityAction(named: "Next Tab") { browser.step(1) }
             .accessibilityAction(named: "Previous Tab") { browser.step(-1) }
-            .accessibilityIdentifier("address")
+            .accessibilityIdentifier(small ? "minimized" : "address")
             .contextMenu {
                 if let url = browser.url {
                     Button("Copy Link", systemImage: "document.on.document") { UIPasteboard.general.url = url }
@@ -144,24 +168,111 @@ struct BottomBar: View {
             if browser.url != nil || web.isLoading {
                 Button(web.isLoading ? "Stop" : "Reload", systemImage: web.isLoading ? "xmark" : "arrow.clockwise") {
                     if web.isLoading { web.stopLoading() } else { web.reload() }
-                }.buttonStyle(IconStyle(icon: FieldIcon()))
+                }
+                .contentTransition(.symbolEffect(.replace))
+                .buttonStyle(IconStyle(icon: FieldIcon()))
+                .modifier(Tucked(amount: shrink, width: 44, gap: 0, edge: .trailing))
             }
         }
     }
 
+    /// The host, which the next tab's host replaces while the tabs slide.
+    private var title: some View {
+        let width = max(stage.size.width, 1)
+        let part = min(abs(stage.slide) / width, 1)
+        let side: CGFloat = stage.slide < 0 ? 1 : -1
+        return ZStack {
+            line(browser.url == nil ? nil : host).opacity(1 - part * 1.6).offset(x: stage.slide * 0.5)
+            if stage.slide != 0, let next = browser.neighbor(Int(side)) {
+                line(name(next)).opacity(part * 1.6 - 0.6).offset(x: side * width * 0.5 * (1 - part))
+                    .accessibilityHidden(true)
+            }
+        }.scaleEffect(1 - 0.12 * shrink)
+    }
+
+    private func name(_ next: Browser.Neighbor) -> String? {
+        if case .tab(let tab) = next, !tab.url.isEmpty { return Address(tab.url)?.host ?? tab.url }
+        return nil
+    }
+
+    @ViewBuilder private func line(_ host: String?) -> some View {
+        Group {
+            if let host {
+                // Long hosts lose their beginning, so the real domain always stays visible.
+                Text(host).truncationMode(.head).foregroundStyle(theme.text)
+            } else {
+                Text("Search or type URL").foregroundStyle(theme.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.font(theme.label(.subheadline)).lineLimit(1)
+    }
+
+    private func edit() {
+        draft = browser.url?.absoluteString ?? ""
+        withAnimation(theme.move) { editing = true }
+    }
+
+    // MARK: Moving between tabs
+
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 14)
-            .updating($drag) { value, state, _ in
-                if abs(value.translation.width) > abs(value.translation.height) { state = value.translation.width }
+        DragGesture(minimumDistance: 12)
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { value in
+                let move = value.translation
+                if axis == nil {
+                    axis = abs(move.width) > abs(move.height) ? .horizontal : .vertical
+                    // The page's picture is needed as soon as the finger lets go.
+                    browser.capture()
+                }
+                guard Motion.on else { return }
+                if axis == .horizontal {
+                    // Without a tab on that side, the page pulls back.
+                    stage.slide = browser.neighbor(move.width < 0 ? 1 : -1) == nil ? move.width * 0.22 : move.width
+                } else {
+                    stage.pull = min(max(-move.height / 340, 0), 1)
+                }
             }
             .onEnded { value in
                 let end = value.predictedEndTranslation
-                if abs(end.height) > abs(end.width) {
-                    if end.height < -60 { content.overview() }
-                } else if abs(end.width) > 110 {
-                    browser.step(end.width < 0 ? 1 : -1)
+                if axis == .vertical, end.height < -60 {
+                    axis = nil
+                    content.overview()
+                } else if axis == .horizontal, abs(end.width) > 110, end.width * value.translation.width > 0,
+                          browser.neighbor(end.width < 0 ? 1 : -1) != nil {
+                    axis = nil
+                    stage.turn(end.width < 0 ? 1 : -1, in: browser)
+                } else {
+                    release()
                 }
             }
+    }
+
+    /// Lets the page spring back, also when the system takes the touch away.
+    private func release() {
+        guard axis != nil else { return }
+        axis = nil
+        withAnimation(theme.move) {
+            stage.slide = 0
+            stage.pull = 0
+        }
+    }
+}
+
+/// Folds a button into the address: it gets narrower, smaller and fainter, and gives its space away.
+private struct Tucked: ViewModifier {
+    let amount: CGFloat
+    let width: CGFloat
+    let gap: CGFloat
+    /// The side that faces the address.
+    let edge: HorizontalEdge
+
+    func body(content: Content) -> some View {
+        let toward: Alignment = edge == .trailing ? .trailing : .leading
+        content.fixedSize()
+            .scaleEffect(1 - 0.5 * amount, anchor: edge == .trailing ? .trailing : .leading)
+            .opacity(1 - min(amount * 1.5, 1))
+            .frame(width: max(width * (1 - amount), 0), alignment: toward)
+            .padding(edge == .trailing ? .trailing : .leading, max(gap * (1 - amount), 0))
+            .allowsHitTesting(amount < 0.3).accessibilityHidden(amount > 0.5)
     }
 }
 

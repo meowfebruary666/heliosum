@@ -6,8 +6,8 @@ Unofficial Rust, SwiftUI and WebKit feature port. Requires iOS 18.4 or newer. uB
 
 The controls sit at the bottom, laid out like Safari's compact mode: Back, the address and a menu.
 
-- Swipe the address bar sideways to change tabs, or up to see all tabs. Swiping past the last tab opens a new one.
-- The bar shrinks while you scroll down and returns when you scroll up. Pull a page down to reload it.
+- Swipe the address bar sideways to change tabs, or up to see all tabs. The page follows your finger. Swiping past the last tab opens a new one.
+- The bar shrinks with your finger while you scroll down and returns when you scroll up. Pull a page down to reload it.
 - The icon next to the address opens page controls: zoom, reader, find, desktop site and extensions.
 - Hold Back for the pages before this one, or the address to copy it or to paste and go.
 - In the tab overview, swipe a tab to the left to close it.
@@ -18,7 +18,7 @@ Choose a theme in Settings:
 - **Helium**: colors from Helium's default theme.
 - **Liquid Glass**: the system material on iOS 26 and newer, and a blur on iOS 18.
 - **Nothing**: black, white and one red, with dot matrix type. Nothing's own fonts are not free to redistribute, so it uses Doto and Geist.
-- **Material 3**: the baseline color scheme. iOS has no wallpaper colors to derive a scheme from.
+- **Material 3**: a floating search bar, scalloped shapes and seven color schemes to choose from. iOS does not share the wallpaper’s colors with apps.
 
 Liquid Glass, Nothing and Material 3 also show websites in their font, except code and icons. Settings can turn that off.
 
@@ -56,4 +56,4 @@ Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-
 - [Helium Services](https://github.com/imputnet/helium-services/blob/24eb78e983a0623dbf374620526ed5219e9d1750/svc/bangs/bangs.json) shortcut index, MIT. See BANGS-LICENSE.txt.
 - [uBlock Origin Lite for Safari](https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1223.54), unmodified archive including licenses. [Source](https://github.com/gorhill/uBlock/tree/master/platform/mv3). SHA-256 `53a276b05d2e1201ba235427c2ebbf4a0b55f6c15e63b390407fe751a00a075f`.
 - [Doto](https://github.com/oliverlalan/Doto), [Geist](https://github.com/vercel/geist-font) and Google Sans Flex fonts, SIL Open Font License 1.1. See App/Fonts.
-- Material 3 colors from the tokens in [material-web](https://github.com/material-components/material-web), Apache-2.0. Nothing colors from the community's [brand reference](https://nothing.wiki/nothing/brand_reference). This app is not affiliated with Nothing or Google.
+- Material 3 colors made with [material-color-utilities](https://github.com/material-foundation/material-color-utilities), and sizes from the tokens in [material-web](https://github.com/material-components/material-web) and [Jetpack Compose](https://github.com/androidx/androidx), all Apache-2.0. Nothing colors from the community's [brand reference](https://nothing.wiki/nothing/brand_reference). This app is not affiliated with Nothing or Google.

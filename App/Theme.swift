@@ -40,6 +40,17 @@ struct Theme: Equatable {
     let tileRadius: CGFloat
     let cardRadius: CGFloat
     var family: String?
+    /// Material's three container colors, each with the color of what is on it.
+    var containers: [Container] = []
+
+    struct Container: Equatable {
+        let fill: Color
+        let text: Color
+    }
+
+    func container(_ index: Int) -> Container {
+        containers.isEmpty ? Container(fill: tile, text: text) : containers[index % containers.count]
+    }
 
     /// Space the bar takes from the page, above the home indicator.
     var inset: CGFloat { control + (docked ? 12 : 6) }
@@ -70,7 +81,7 @@ struct Theme: Equatable {
         case .helium: helium
         case .glass: glass
         case .nothing: nothing
-        case .material: material
+        case .material: Tint.current.theme
         }
     }
 
@@ -110,18 +121,7 @@ struct Theme: Equatable {
         accent: color(0xD71920, 0xD71920), onAccent: .white, error: color(0xD71920, 0xFF5A5F),
         docked: false, control: 48, radius: 24, tileRadius: 23, cardRadius: 20, family: "Geist")
 
-    /// The Material 3 baseline scheme, from the tokens published with material-web.
-    static let material = Theme(
-        kind: .material,
-        bar: color(0xF3EDF7, 0x211F26), field: color(0xE6E0E9, 0x36343B),
-        page: color(0xFEF7FF, 0x141218), tile: color(0xE8DEF8, 0x4A4458),
-        sheet: color(0xF7F2FA, 0x1D1B20), row: color(0xECE6F0, 0x2B2930),
-        outline: color(0xCAC4D0, 0x49454F), highlight: color(0x1D1B20, 0xE6E0E9, alpha: 0.1),
-        text: color(0x1D1B20, 0xE6E0E9), secondary: color(0x49454F, 0xCAC4D0),
-        accent: color(0x6750A4, 0xD0BCFF), onAccent: color(0xFFFFFF, 0x381E72), error: color(0xB3261E, 0xF2B8B5),
-        docked: true, control: 56, radius: 28, tileRadius: 16, cardRadius: 28, family: "GoogleSansFlex")
-
-    private static func color(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
+    static func color(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
         Color(uiColor: UIColor {
             let hex = $0.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,

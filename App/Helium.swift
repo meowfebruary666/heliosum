@@ -19,19 +19,22 @@ struct BrowserScreen: View {
     @StateObject private var browser = Browser()
     @ObservedObject private var launch = Launch.shared
     @AppStorage(Theme.storage) private var look = Theme.Kind.helium
+    @AppStorage(Tint.storage) private var tint = Tint.purple
     @AppStorage(PageFont.storage) private var pageFont = true
     @Environment(\.scenePhase) private var phase
     @State private var panel: Panel?
     @State private var draft = ""
     @State private var editing = false
-    @State private var minimized = false
+    @State private var stage = Stage()
     @State private var overview = false
+    /// How far the page was pulled up when the overview opened.
+    @State private var lifted: CGFloat = 0
     @State private var revision = 0
     @State private var candidate: ExtensionFile?
     @State private var menu: BarMenu?
     @State private var intro = Motion.on
 
-    private var theme: Theme { .of(look) }
+    private var theme: Theme { look == .material ? tint.theme : .of(look) }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -40,22 +43,22 @@ struct BrowserScreen: View {
                 Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let web = browser.web {
                 page(web).accessibilityHidden(overview || menu != nil)
-                BottomBar(browser: browser, web: web, draft: $draft, editing: $editing, minimized: $minimized,
+                BottomBar(browser: browser, web: web, stage: stage, draft: $draft, editing: $editing,
                           menu: $menu, content: menus)
                     .accessibilityHidden(overview || menu != nil)
                 if let menu {
                     MenuLayer(browser: browser, menu: menu, content: menus) { self.menu = nil }
-                        .transition(.opacity)
+                        .transition(.modifier(active: MenuPose(amount: 0), identity: MenuPose(amount: 1)))
                 }
                 if overview {
-                    TabOverview(browser: browser, shown: $overview)
+                    TabOverview(browser: browser, shown: $overview, pull: lifted)
                         .transition(Motion.on ? AnyTransition.opacity : AnyTransition.scale(scale: 1.08).combined(with: .opacity)).zIndex(1)
                 }
             }
             SparkLayer().zIndex(2)
             if intro { Intro { intro = false }.zIndex(3) }
         }
-        .animation(.snappy(duration: 0.18), value: menu)
+        .animation(theme.move, value: menu)
         .tint(theme.accent)
         .preferredColorScheme(browser.tab.private ? .dark : nil)
         .overlay {
@@ -67,11 +70,16 @@ struct BrowserScreen: View {
         }
         .onChange(of: browser.tab.id) {
             editing = false
-            minimized = false
+            stage.collapse = 0
             menu = nil
         }
         .onChange(of: browser.web?.isLoading) { _, loading in
-            if loading == true { withAnimation(.snappy) { minimized = false } }
+            if loading == true { withAnimation(theme.move) { stage.collapse = 0 } }
+        }
+        .onChange(of: overview) {
+            if overview { return }
+            stage.pull = 0
+            withAnimation(theme.move) { stage.away = 0 }
         }
         .onChange(of: look) { browser.applyPageFont() }
         .onChange(of: pageFont) { browser.applyPageFont() }
@@ -114,37 +122,25 @@ struct BrowserScreen: View {
     }
 
     private func page(_ web: BrowserTab) -> some View {
-        ZStack {
-            WebSurface(web: web, inset: theme.inset) { small in
-                if small != minimized { withAnimation(.snappy) { minimized = small } }
-            }
-            .ignoresSafeArea()
-            // Keeps the clock readable over the page.
-            Color.clear.frame(maxHeight: .infinity).overlay(alignment: .top) { statusBar }.allowsHitTesting(false)
-            Group {
-                if editing {
-                    SearchPage(browser: browser, draft: draft) { target in
-                        editing = false
-                        browser.go(target)
+        PageStage(browser: browser, web: web, stage: stage) {
+            ZStack {
+                Group {
+                    if editing {
+                        SearchPage(browser: browser, draft: draft) { target in
+                            editing = false
+                            browser.go(target)
+                        }
+                    } else if browser.url == nil && !web.isLoading {
+                        if browser.tab.private { IncognitoPage() } else { NewTabPage(browser: browser) { browser.go($0) } }
                     }
-                } else if browser.url == nil && !web.isLoading {
-                    if browser.tab.private { IncognitoPage() } else { NewTabPage(browser: browser) { browser.go($0) } }
+                }.safeAreaPadding(.bottom, theme.inset)
+                if !editing, !browser.tab.private, let store = Store(browser.url) {
+                    StoreButton(store: store, installed: browser.addons.contexts[store.id] != nil,
+                                found: { candidate = $0 }, failed: { browser.message = $0 })
+                        .id(store.id).padding(.bottom, theme.inset + 12)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-            }.safeAreaPadding(.bottom, theme.inset)
-            if !editing, !browser.tab.private, let store = Store(browser.url) {
-                StoreButton(store: store, installed: browser.addons.contexts[store.id] != nil,
-                            found: { candidate = $0 }, failed: { browser.message = $0 })
-                    .id(store.id).padding(.bottom, theme.inset + 12)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
             }
-        }
-    }
-
-    @ViewBuilder private var statusBar: some View {
-        if theme.kind == .glass {
-            Color.clear.frame(height: 0).background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
-        } else {
-            Color.clear.frame(height: 0).background(theme.bar, ignoresSafeAreaEdges: .top)
         }
     }
 
@@ -164,7 +160,15 @@ struct BrowserScreen: View {
         browser.capture {
             // That picture looks like the page it covers, so nothing has to fade.
             let covered = Motion.on && browser.previews[browser.tab.id] != nil
-            withAnimation(covered ? nil : .snappy) { overview = true }
+            lifted = stage.pull
+            withAnimation(covered ? nil : theme.move) {
+                overview = true
+            } completion: {
+                // Out of sight, the page goes back to its place.
+                guard overview else { return }
+                stage.pull = 0
+                stage.away = 1
+            }
         }
     }
 

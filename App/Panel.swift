@@ -8,9 +8,10 @@ struct BrowserPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @AppStorage(Theme.storage) private var look = Theme.Kind.helium
+    @AppStorage(Tint.storage) private var tint = Tint.purple
     @AppStorage(PageFont.storage) private var pageFont = true
     @AppStorage(Motion.storage) private var motion = true
-    @State private var spots: [Theme.Kind: CGPoint] = [:]
+    @State private var spots: [String: CGPoint] = [:]
     @State private var query = ""
     @State private var changed = false
     @State private var importing = false
@@ -101,10 +102,11 @@ struct BrowserPanel: View {
                             .onGeometryChange(for: CGPoint.self) { area in
                                 let frame = area.frame(in: .global)
                                 return CGPoint(x: frame.midX, y: frame.midY)
-                            } action: { spots[kind] = $0 }
+                            } action: { spots[kind.id] = $0 }
                             .accessibilityAddTraits(look == kind ? .isSelected : [])
                     }
                 }.padding(.vertical, 6).sensoryFeedback(.selection, trigger: look)
+                if look == .material { swatches }
                 Toggle("Use theme font on websites", isOn: $pageFont)
                 Toggle("Animations", isOn: $motion)
             }
@@ -162,7 +164,31 @@ struct BrowserPanel: View {
 
     private func choose(_ kind: Theme.Kind) {
         guard kind != look else { return }
-        Reveal.run(from: spots[kind], theme: .of(kind)) { look = kind }
+        Reveal.run(from: spots[kind.id], theme: .of(kind)) { look = kind }
+    }
+
+    /// The colors Material can be built from.
+    private var swatches: some View {
+        HStack(spacing: 0) {
+            ForEach(Tint.allCases) { choice in
+                let on = choice == tint
+                Button {
+                    guard !on else { return }
+                    Reveal.run(from: spots[choice.id], theme: choice.theme) { tint = choice }
+                } label: {
+                    Cookie(depth: on ? 0.09 : 0, turn: on ? .pi / 4 : 0).fill(choice.theme.accent).frame(width: 36, height: 36)
+                        .overlay {
+                            if on { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(choice.theme.onAccent) }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle()).accessibilityLabel(choice.name).accessibilityAddTraits(on ? .isSelected : [])
+                .onGeometryChange(for: CGPoint.self) { area in
+                    let frame = area.frame(in: .global)
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { spots[choice.id] = $0 }
+            }
+        }.sensoryFeedback(.selection, trigger: tint)
     }
 
     private var imports: [URL] {

@@ -126,7 +126,8 @@ struct ActionStyle: ButtonStyle {
     @Environment(\.theme) private var theme
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: theme.kind == .helium ? 8 : 22)
+        // Material's buttons change shape under the finger.
+        let shape = RoundedRectangle(cornerRadius: theme.kind == .helium ? 8 : theme.kind == .material && configuration.isPressed ? 10 : 22)
         configuration.label.font(theme.label(.subheadline)).lineLimit(1).minimumScaleFactor(0.8)
             .textCase(theme.kind == .nothing ? .uppercase : nil)
             .foregroundStyle(foreground)
@@ -135,7 +136,8 @@ struct ActionStyle: ButtonStyle {
             .background(background, in: shape)
             .overlay { if theme.kind == .nothing && !prominent { shape.strokeBorder(theme.outline, lineWidth: 1) } }
             .frame(minHeight: 44).contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .opacity(configuration.isPressed ? (theme.kind == .material ? 0.8 : 0.55) : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 
     private var foreground: Color {
@@ -292,7 +294,7 @@ struct ThemeToggle: ToggleStyle {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
         } else {
             Button {
-                withAnimation(.snappy(duration: 0.2)) { configuration.isOn.toggle() }
+                withAnimation(theme.move) { configuration.isOn.toggle() }
             } label: {
                 HStack(spacing: 12) {
                     configuration.label.foregroundStyle(theme.text).multilineTextAlignment(.leading)
@@ -383,6 +385,8 @@ struct Segments: View {
             Picker("Tabs", selection: $selection) {
                 ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
             }.pickerStyle(.segmented)
+        } else if theme.kind == .material {
+            connected
         } else {
             let outer = RoundedRectangle(cornerRadius: theme.kind == .helium ? 10 : 20)
             HStack(spacing: 0) {
@@ -390,7 +394,6 @@ struct Segments: View {
                     let on = option.value == selection
                     Button { selection = option.value } label: {
                         HStack(spacing: 6) {
-                            if on && theme.kind == .material { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
                             Text(option.title).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .font(theme.label(.footnote)).foregroundStyle(on && theme.kind == .nothing ? theme.page : theme.text)
@@ -400,15 +403,33 @@ struct Segments: View {
                 }
             }
             .frame(height: 40).background(theme.kind == .helium ? theme.field : .clear).clipShape(outer)
-            .overlay { if theme.kind != .helium { outer.strokeBorder(theme.kind == .material ? theme.secondary : theme.outline, lineWidth: 1) } }
+            .overlay { if theme.kind != .helium { outer.strokeBorder(theme.outline, lineWidth: 1) } }
         }
+    }
+
+    /// Material's connected buttons. The chosen one is round, the others only at the ends.
+    private var connected: some View {
+        HStack(spacing: 3) {
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                let first = option.value == options.first?.value
+                Button { selection = option.value } label: {
+                    Text(option.title).lineLimit(1).minimumScaleFactor(0.8)
+                        .font(theme.label(.footnote)).foregroundStyle(on ? theme.onAccent : theme.text)
+                        .padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(on ? theme.accent : theme.field, in: UnevenRoundedRectangle(
+                            topLeadingRadius: on || first ? 22 : 8, bottomLeadingRadius: on || first ? 22 : 8,
+                            bottomTrailingRadius: on || !first ? 22 : 8, topTrailingRadius: on || !first ? 22 : 8))
+                        .contentShape(Rectangle())
+                }.buttonStyle(PressStyle()).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }.frame(height: 44)
     }
 
     @ViewBuilder private var chip: some View {
         switch theme.kind {
         case .nothing: Capsule().fill(theme.text).padding(4)
-        case .material: Rectangle().fill(theme.tile)
-        case .helium, .glass: RoundedRectangle(cornerRadius: 7).fill(theme.page).padding(3)
+        case .helium, .glass, .material: RoundedRectangle(cornerRadius: 7).fill(theme.page).padding(3)
         }
     }
 }
@@ -443,10 +464,7 @@ struct Spinner: View {
             case .glass, .helium:
                 ProgressView().tint(paint)
             case .material:
-                TimelineView(.animation) { now in
-                    Circle().trim(from: 0, to: 0.7).stroke(paint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(now.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
-                }.frame(width: 22, height: 22)
+                ShapeLoader(color: paint, size: color == nil ? 38 : 22)
             case .nothing:
                 TimelineView(.periodic(from: .now, by: 0.25)) { now in
                     let step = Int(now.date.timeIntervalSinceReferenceDate * 4) % 3

@@ -40,6 +40,8 @@ struct TuneMark: Shape {
 /// The material behind the address bar and floating buttons: Liquid Glass, or the theme's solid color.
 struct Surface: ViewModifier {
     let radius: CGFloat
+    /// Material marks its most important button with a color of its own.
+    var strong = false
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
@@ -54,7 +56,10 @@ struct Surface: ViewModifier {
                     .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
             }
         } else {
-            content.background(theme.field, in: shape)
+            content.background {
+                    shape.fill(strong ? theme.container(0).fill : theme.field)
+                        .shadow(color: .black.opacity(theme.kind == .material ? 0.2 : 0), radius: 6, y: 3)
+                }
                 .overlay { if theme.kind == .nothing { shape.strokeBorder(theme.outline, lineWidth: 1) } }
         }
     }
@@ -77,14 +82,15 @@ struct SurfaceGroup<Content: View>: View {
 /// An icon in the bar. It gets its own surface when the bar floats.
 struct BarIcon: ViewModifier {
     var surface = true
+    var strong = false
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var enabled
 
     func body(content: Content) -> some View {
         let icon = content.labelStyle(.iconOnly).font(.system(size: 18, weight: .medium))
-            .foregroundStyle(theme.text).opacity(enabled ? 1 : 0.35)
+            .foregroundStyle(strong && theme.kind == .material ? theme.container(0).text : theme.text).opacity(enabled ? 1 : 0.35)
             .frame(width: max(theme.control, 44), height: theme.control).contentShape(Rectangle())
-        if surface && !theme.docked { icon.modifier(Surface(radius: theme.control / 2)) } else { icon }
+        if surface && !theme.docked { icon.modifier(Surface(radius: theme.control / 2, strong: strong && theme.kind == .material)) } else { icon }
     }
 }
 

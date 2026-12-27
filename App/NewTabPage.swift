@@ -27,7 +27,8 @@ struct NewTabPage: View {
                     ForEach(Array(stride(from: 0, to: pages.count, by: columns)), id: \.self) { start in
                         HStack(spacing: 0) {
                             ForEach(pages[start..<min(start + columns, pages.count)]) { page in
-                                tile(page).modifier(Arrive(order: pages.firstIndex { $0.id == page.id } ?? 0))
+                                let order = pages.firstIndex { $0.id == page.id } ?? 0
+                                tile(page, order).modifier(Arrive(order: order))
                             }
                             // Safari fills rows from the leading edge.
                             if theme.kind == .glass { Spacer(minLength: 0) }
@@ -62,18 +63,26 @@ struct NewTabPage: View {
                     }
                 }.accessibilityElement(children: .combine)
             }.padding(.bottom, 40)
-        case .helium, .material:
+        case .material:
+            CookieClock().padding(.bottom, 32)
+        case .helium:
             EmptyView()
         }
     }
 
-    private func tile(_ page: Page) -> some View {
-        let size: CGFloat = theme.kind == .helium ? 46 : 60
+    private func tile(_ page: Page, _ order: Int) -> some View {
+        let size: CGFloat = theme.kind == .helium ? 46 : theme.kind == .material ? 64 : 60
         return Button { open(page.url) } label: {
             VStack(spacing: 8) {
-                SiteIcon(image: browser.icon(page.url), url: page.url, size: size * 0.6)
+                SiteIcon(image: browser.icon(page.url), url: page.url, size: size * (theme.kind == .material ? 0.48 : 0.6))
                     .frame(width: size, height: size)
-                    .background(theme.tile, in: RoundedRectangle(cornerRadius: theme.kind == .nothing ? size / 2 : theme.tileRadius))
+                    .background {
+                        if theme.kind == .material {
+                            Cookie.shortcut(order).fill(theme.container(order).fill)
+                        } else {
+                            RoundedRectangle(cornerRadius: theme.kind == .nothing ? size / 2 : theme.tileRadius).fill(theme.tile)
+                        }
+                    }
                 Text(page.label).font(theme.font(.caption)).foregroundStyle(theme.secondary).lineLimit(1)
                     .padding(.horizontal, 6)
             }.frame(width: 88, height: 104).contentShape(Rectangle())
@@ -99,7 +108,7 @@ struct IncognitoPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Image(systemName: "sunglasses.fill").font(.system(size: 34)).foregroundStyle(theme.text)
-                    .frame(width: 72, height: 72).background(theme.tile, in: Circle())
+                    .frame(width: 80, height: 80).background { Cookie(depth: theme.kind == .material ? 0.07 : 0).fill(theme.tile) }
                     .frame(maxWidth: .infinity).accessibilityHidden(true)
                 Text("You’ve gone Incognito").font(theme.font(.title2, .medium)).foregroundStyle(theme.text)
                 Text("""

@@ -5,6 +5,8 @@ private struct Flight {
     let image: UIImage
     var card: CGRect
     var open: Bool
+    /// How far a finger had pulled the page up already.
+    var pull: CGFloat = 0
 }
 
 /// All open tabs as a grid of page pictures, with Safari's controls below.
@@ -16,14 +18,15 @@ struct TabOverview: View {
     @State private var query = ""
     @State private var frames: [UInt64: CGRect] = [:]
     @State private var flight: Flight?
+    @State private var here = !Motion.on
     @Environment(\.theme) private var theme
 
-    init(browser: Browser, shown: Binding<Bool>) {
+    init(browser: Browser, shown: Binding<Bool>, pull: CGFloat = 0) {
         self.browser = browser
         _shown = shown
         _incognito = State(initialValue: browser.tab.private)
         if Motion.on, let image = browser.previews[browser.tab.id] {
-            _flight = State(initialValue: Flight(image: image, card: .zero, open: true))
+            _flight = State(initialValue: Flight(image: image, card: .zero, open: true, pull: pull))
         }
     }
 
@@ -52,6 +55,7 @@ struct TabOverview: View {
             }
             .onAppear {
                 scroll.scrollTo(browser.tab.id, anchor: .center)
+                withAnimation(theme.move) { here = true }
                 land()
             }
         }
@@ -65,7 +69,7 @@ struct TabOverview: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+        .safeAreaInset(edge: .bottom, spacing: 0) { controls.offset(y: here ? 0 : 70).opacity(here ? 1 : 0) }
         .background(theme.page.ignoresSafeArea())
         .overlay { if let flight { picture(flight) } }
         .environment(\.colorScheme, incognito ? .dark : scheme)
@@ -84,7 +88,7 @@ struct TabOverview: View {
                 Spacer(minLength: 0)
                 let count = browser.session.tabs.count - browser.privateCount
                 Segments(options: [("Incognito", true), ("\(count) Tab\(count == 1 ? "" : "s")", false)],
-                         selection: $incognito.animation(.snappy)).frame(maxWidth: 230)
+                         selection: $incognito.animation(theme.move)).frame(maxWidth: 230)
                 Spacer(minLength: 0)
                 Button("Done", systemImage: "checkmark", action: { hide() }).buttonStyle(IconStyle(icon: BarIcon()))
             }
@@ -116,7 +120,10 @@ struct TabOverview: View {
             return
         }
         flight = Flight(image: image, card: page(card), open: false)
-        withAnimation(.spring(duration: 0.4, bounce: 0.12)) { flight?.open = true } completion: { hide(.none) }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86), completionCriteria: .logicallyComplete) {
+            flight?.open = true
+            here = false
+        } completion: { leave(nil) }
     }
 
     private func close(_ tab: Tab) {
@@ -144,23 +151,25 @@ struct TabOverview: View {
                 return
             }
             flight?.card = page(card)
-            withAnimation(.spring(duration: 0.5, bounce: 0.22)) { flight?.open = false } completion: { flight = nil }
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.8)) { flight?.open = false } completion: { flight = nil }
         }
     }
 
     private func picture(_ flight: Flight) -> some View {
         GeometryReader { area in
-            let frame = flight.open ? CGRect(origin: .zero, size: area.size) : flight.card
+            let frame = flight.open ? Stage.frame(in: area.size, pull: flight.pull) : flight.card
             Image(uiImage: flight.image).resizable().scaledToFill()
                 .frame(width: frame.width, height: frame.height, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: flight.open ? 44 : theme.cardRadius))
+                .clipShape(RoundedRectangle(cornerRadius: !flight.open ? theme.cardRadius : flight.pull > 0 ? Stage.radius(pull: flight.pull, slide: 0) : 44))
                 .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
                 .position(x: frame.midX, y: frame.midY)
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
     /// Leaving the overview shows the kind of tabs that was being looked at, when there are any.
-    private func hide(_ animation: Animation? = .snappy) {
+    private func hide() { leave(theme.move) }
+
+    private func leave(_ animation: Animation?) {
         if browser.tab.private != incognito, let last = browser.session.tabs.last(where: { $0.private == incognito }) {
             browser.change(["op": "select", "id": last.id])
         }
@@ -186,7 +195,7 @@ private struct TabCard: View {
     let select: () -> Void
     let close: () -> Void
     @Environment(\.theme) private var theme
-    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.75))) private var drag: CGFloat = 0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: theme.cardRadius)

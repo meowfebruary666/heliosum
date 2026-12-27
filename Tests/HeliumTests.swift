@@ -97,6 +97,30 @@ final class HeliumTests: XCTestCase {
     }
 
     @MainActor
+    func testTints() {
+        XCTAssertEqual(Set(Tint.allCases.map { $0.theme.accent }).count, Tint.allCases.count)
+        for tint in Tint.allCases {
+            XCTAssertEqual(tint.theme, tint.theme, "A theme that changes each time redraws the whole app")
+            XCTAssertEqual(tint.theme.containers.count, 3)
+        }
+    }
+
+    @MainActor
+    func testStage() {
+        XCTAssertEqual(Stage.target(collapse: 0.2, speed: 0, atTop: false), 0)
+        XCTAssertEqual(Stage.target(collapse: 0.8, speed: 0, atTop: false), 1)
+        XCTAssertEqual(Stage.target(collapse: 0.1, speed: -400, atTop: false), 1, "A flick up shrinks the bar")
+        XCTAssertEqual(Stage.target(collapse: 0.9, speed: 400, atTop: false), 0, "A flick down brings it back")
+        XCTAssertEqual(Stage.target(collapse: 1, speed: -400, atTop: true), 0, "It is always whole at the top")
+        let screen = CGSize(width: 400, height: 800)
+        XCTAssertEqual(Stage.frame(in: screen, pull: 0), CGRect(origin: .zero, size: screen))
+        let pulled = Stage.frame(in: screen, pull: 1)
+        XCTAssertEqual(pulled.midX, 200, accuracy: 0.01)
+        XCTAssertLessThan(pulled.midY, 400)
+        XCTAssertLessThan(pulled.width, 300)
+    }
+
+    @MainActor
     func testSteppingThroughTabs() async throws {
         let browser = Browser()
         await browser.prepare()

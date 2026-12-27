@@ -105,16 +105,23 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         if let request { web?.load(request) }
     }
 
-    /// Moves to a neighboring tab. Past the last one, opens a new tab like Safari does.
-    func step(_ offset: Int) {
+    enum Neighbor { case tab(Tab), new }
+
+    /// What a swipe leads to. Past the last tab that is a new one, like in Safari.
+    func neighbor(_ offset: Int) -> Neighbor? {
         let group = session.tabs.filter { $0.private == tab.private }
-        guard let index = group.firstIndex(where: { $0.id == tab.id }) else { return }
-        if group.indices.contains(index + offset) {
-            capture()
-            change(["op": "select", "id": group[index + offset].id])
-        } else if offset > 0 && !tab.url.isEmpty {
-            capture()
-            newTab(tab.private)
+        guard let index = group.firstIndex(where: { $0.id == tab.id }) else { return nil }
+        if group.indices.contains(index + offset) { return .tab(group[index + offset]) }
+        return offset > 0 && !tab.url.isEmpty ? .new : nil
+    }
+
+    /// Moves to a neighboring tab.
+    func step(_ offset: Int) {
+        guard let next = neighbor(offset) else { return }
+        capture()
+        switch next {
+        case .tab(let tab): change(["op": "select", "id": tab.id])
+        case .new: newTab(tab.private)
         }
     }
 

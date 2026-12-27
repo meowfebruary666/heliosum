@@ -9,20 +9,28 @@ import WebKit
 struct WebSurface: UIViewControllerRepresentable {
     let web: BrowserTab
     let inset: CGFloat
-    let scrolled: (Bool) -> Void
+    let stage: Stage
+    let settle: Animation
+    let slide: CGFloat
+    let pull: CGFloat
+    let radius: CGFloat
 
     func makeUIViewController(context: Context) -> WebController { WebController() }
 
     func updateUIViewController(_ controller: WebController, context: Context) {
-        controller.scrolled = scrolled
+        controller.stage = stage
+        controller.settle = settle
         if controller.additionalSafeAreaInsets.bottom != inset { controller.additionalSafeAreaInsets.bottom = inset }
         controller.show(web)
+        controller.move(slide: slide, pull: pull, radius: radius)
     }
 }
 
 final class WebController: UIViewController {
-    var scrolled: (Bool) -> Void = { _ in }
+    var stage: Stage?
+    var settle = Animation.snappy
     private weak var web: BrowserTab?
+    private var last: CGFloat = 0
 
     func show(_ next: BrowserTab) {
         guard next !== web || next.superview !== view else { return }
@@ -35,15 +43,38 @@ final class WebController: UIViewController {
         next.scrollView.panGestureRecognizer.addTarget(self, action: #selector(pan))
     }
 
-    /// Reading down shrinks the bar and any clear move up brings it back, like in Safari.
+    /// Moves only what is drawn. A transform on the web view would change its safe area and make the page jump.
+    func move(slide: CGFloat, pull: CGFloat, radius: CGFloat) {
+        let scale = Stage.scale(pull)
+        view.layer.sublayerTransform = CATransform3DConcat(
+            CATransform3DMakeScale(scale, scale, 1),
+            CATransform3DMakeTranslation(slide, Stage.shift(pull, view.bounds.height), 0))
+        guard let layer = web?.layer, layer.cornerRadius != radius else { return }
+        layer.cornerCurve = .continuous
+        layer.cornerRadius = radius
+        layer.masksToBounds = radius > 0
+    }
+
+    /// Reading down shrinks the bar as far as the finger moves, and moving up brings it back.
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
-        guard gesture.state == .changed, let scroll = web?.scrollView else { return }
-        let speed = gesture.velocity(in: view).y
-        let top = scroll.contentOffset.y + scroll.adjustedContentInset.top
-        if speed < -80, top > 30, scroll.contentSize.height > scroll.bounds.height * 1.2 {
-            scrolled(true)
-        } else if speed > 250 || top <= 0 {
-            scrolled(false)
+        guard let stage, let scroll = web?.scrollView else { return }
+        let place = gesture.translation(in: view).y
+        let atTop = scroll.contentOffset.y + scroll.adjustedContentInset.top <= 0
+        let long = scroll.contentSize.height > scroll.bounds.height * 1.2
+        switch gesture.state {
+        case .began:
+            last = place
+        case .changed:
+            let step = min(max(last - place, -60), 60)
+            last = place
+            guard Motion.on, long || stage.collapse > 0 else { return }
+            let next = atTop && step < 0 ? 0 : min(max(stage.collapse + step / Stage.reach, 0), 1)
+            if next != stage.collapse { stage.collapse = next }
+        case .ended, .cancelled, .failed:
+            let speed = gesture.velocity(in: view).y
+            let target = long ? Stage.target(collapse: stage.collapse, speed: speed, atTop: atTop) : 0
+            if target != stage.collapse { withAnimation(settle) { stage.collapse = target } }
+        default: break
         }
     }
 }
