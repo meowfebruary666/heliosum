@@ -10,7 +10,7 @@ struct Tab: Codable, Identifiable {
     let id: UInt64
     let `private`: Bool
     let url, title: String
-    var label: String { url.isEmpty ? "Start Page" : Page(title: title, url: url).label }
+    var label: String { url.isEmpty ? "New Tab" : Page(title: title, url: url).label }
 }
 
 struct Session: Codable {

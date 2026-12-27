@@ -66,4 +66,48 @@ final class HeliumTests: XCTestCase {
         await browser.readArticle()
         XCTAssertEqual(browser.article?.text, "Article body")
     }
+
+    func testSuggestions() throws {
+        var session = try XCTUnwrap(Core.run("", "").state)
+        for (url, title) in [("https://example.org/", "Example"), ("https://www.rust-lang.org/learn", "Learn Rust")] {
+            session = try XCTUnwrap(Core.send(session, ["op":"visit", "id":session.active, "url":url, "title":title]).state)
+        }
+        session = try XCTUnwrap(Core.send(session, ["op":"bookmark"]).state)
+
+        let search = Suggestion.matching("rust", in: session, limit: 6)
+        XCTAssertEqual(search.map(\.kind), [.search, .bookmark])
+        XCTAssertEqual(search.first?.detail, "DuckDuckGo Search")
+        XCTAssertEqual(search.last?.target, "https://www.rust-lang.org/learn")
+
+        let address = Suggestion.matching("example.org", in: session, limit: 6)
+        XCTAssertEqual(address.map(\.kind), [.address], "History must not repeat the typed address")
+        XCTAssertEqual(Suggestion.matching("!gh rust", in: session, limit: 6).map(\.detail), ["Search github.com"])
+        XCTAssertTrue(Suggestion.matching("  ", in: session, limit: 6).isEmpty)
+        XCTAssertEqual(NewTabPage.shortcuts(session).map(\.url),
+                       ["https://www.rust-lang.org/learn", "https://example.org/"])
+    }
+
+    func testAddressDisplay() throws {
+        let page = try XCTUnwrap(Address("https://www.example.org:8443/a%20b?q=1#top"))
+        XCTAssertEqual(page.host, "example.org:8443")
+        XCTAssertEqual(page.path, "/a%20b?q=1#top")
+        XCTAssertEqual(Address("https://example.org/")?.path, "")
+        XCTAssertNil(Address(""))
+    }
+
+    @MainActor
+    func testIconsFollowHistory() async throws {
+        let browser = Browser()
+        await browser.prepare()
+        browser.send(["op":"visit", "id":browser.tab.id, "url":"https://icons.example/", "title":"Icons"])
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { $0.fill(CGRect(x: 0, y: 0, width: 32, height: 32)) }
+        XCTAssertNotNil(Favicons.decode(try XCTUnwrap(image.pngData())))
+        browser.icons["icons.example"] = image
+        Favicons.save(image, host: "icons.example")
+        XCTAssertNotNil(browser.icon("https://icons.example/page"))
+        XCTAssertEqual(Favicons.load(["icons.example"]).count, 1)
+        await browser.clearData()
+        XCTAssertNil(browser.icon("https://icons.example/page"))
+        XCTAssertTrue(Favicons.load(["icons.example"]).isEmpty)
+    }
 }

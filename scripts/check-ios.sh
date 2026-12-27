@@ -37,4 +37,8 @@ for key,group in json.load(sys.stdin)["devices"].items():
         devices.extend((v,d["udid"]) for d in group if d["name"].startswith("iPhone"))
 if not devices: sys.exit(f"Install an iOS {major} iPhone simulator.")
 print(max(devices)[1])' "$major")
-xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES
+rm -rf build/Tests.xcresult build/Screenshots
+status=0
+xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath build/Tests.xcresult ONLY_ACTIVE_ARCH=YES || status=$?
+xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/Screenshots || true
+exit "$status"

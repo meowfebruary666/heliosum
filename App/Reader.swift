@@ -38,14 +38,15 @@ struct Reader: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(article.title).font(.largeTitle.bold())
                     Text(article.text).font(.system(.body, design: .serif)).lineSpacing(6)
-                }.padding(24).textSelection(.enabled)
+                }.foregroundStyle(Palette.text).padding(24).textSelection(.enabled)
             }
+            .background(Palette.page)
             .navigationTitle(article.id.host ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ShareLink(item: article.id) }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-        }
+        }.tint(Palette.accent)
     }
 }

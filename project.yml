@@ -36,6 +36,7 @@ targets:
     scheme:
       testTargets:
         - HeliumTests
+        - HeliumUITests
   HeliumTests:
     type: bundle.unit-test
     platform: iOS
@@ -45,5 +46,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.helium.mobile.Tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+  HeliumUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Helium
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.helium.mobile.UITests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"

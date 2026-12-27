@@ -9,6 +9,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     @Published var preparing = true
     @Published var article: Article?
     @Published var download: DownloadFile?
+    @Published var icons: [String: UIImage] = [:]
+    @Published var privateIcons: [String: UIImage] = [:]
     private(set) var views: [UInt64: BrowserTab] = [:]
     private var observations: [NSKeyValueObservation] = []
     private(set) var addons = AddOns()
@@ -41,6 +43,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             }
             session = next
             try Core.save(disk)
+            if ["clearHistory", "resetTabs", "remove"].contains(command["op"] as? String) { pruneIcons() }
         } catch { message = error.localizedDescription }
         return nil
     }
@@ -56,6 +59,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         addons = next
         activate()
         preparing = false
+        await restoreIcons()
         if !next.failures.isEmpty { message = next.failures.joined(separator: "\n") }
     }
 
@@ -82,7 +86,10 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         for id in Array(views.keys) where !ids.contains(id) {
             if let closed = views.removeValue(forKey: id) { detach(closed) }
         }
-        if privateCount == 0 { ephemeral = .nonPersistent() }
+        if privateCount == 0 {
+            ephemeral = .nonPersistent()
+            privateIcons = [:]
+        }
         activate()
     }
 
@@ -135,10 +142,16 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         web?.load(URLRequest(url: target))
     }
 
+    func zoom(_ level: CGFloat) {
+        objectWillChange.send()
+        web?.pageZoom = min(max(level, 0.5), 3)
+    }
+
     func clearData() async {
         preparing = true
         discardViews()
         ephemeral = .nonPersistent()
+        privateIcons = [:]
         let store = WKWebsiteDataStore.default()
         await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         send(["op":"resetTabs"])
@@ -152,6 +165,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             addons.controller.didChangeTabProperties([.title, .URL, .loading], for: page)
         }
         send(["op":"visit", "id":id, "url":url.absoluteString, "title":view.title ?? ""])
+        let incognito = session.tabs.first { $0.id == id }?.private ?? true
+        Task { await updateIcon(view, incognito: incognito) }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

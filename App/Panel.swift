@@ -13,7 +13,6 @@ struct BrowserPanel: View {
     @State private var candidate: ExtensionFile?
     @State private var importError: String?
     @State private var removed = Set<URL>()
-    @State private var showPrivate = false
 
     var body: some View {
         NavigationStack {
@@ -25,63 +24,51 @@ struct BrowserPanel: View {
                 }
             }
             .navigationTitle(panel.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .toolbarBackground(Palette.frame, for: .navigationBar)
         }
-        .onAppear { showPrivate = browser.tab.private }
+        .tint(Palette.accent)
         .onDisappear { if changed { reload() } }
     }
 
     private var tabs: some View {
-        VStack {
-            Picker("Tab group", selection: $showPrivate) {
-                Text("Regular").tag(false)
-                Text("Private").tag(true)
-            }.pickerStyle(.segmented).padding(.horizontal)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 146))], spacing: 14) {
-                    ForEach(browser.session.tabs.filter { $0.private == showPrivate }) { tab in
-                        VStack(alignment: .leading) {
+        List {
+            ForEach([false, true], id: \.self) { incognito in
+                let tabs = browser.session.tabs.filter {
+                    $0.private == incognito && (query.isEmpty || $0.label.localizedCaseInsensitiveContains(query)
+                        || $0.url.localizedCaseInsensitiveContains(query))
+                }
+                if !tabs.isEmpty {
+                    Section(incognito ? "Incognito Tabs" : "Open Tabs") {
+                        ForEach(tabs) { tab in
                             HStack {
-                                Image(systemName: showPrivate ? "lock.shield" : "globe")
-                                Spacer()
-                                Button("Close tab", systemImage: "xmark.circle.fill") {
+                                Button {
+                                    browser.change(["op":"select","id":tab.id])
+                                    dismiss()
+                                } label: {
+                                    PageRow(icon: browser.icon(tab.url), title: tab.label, url: tab.url)
+                                }.accessibilityAddTraits(tab.id == browser.tab.id ? .isSelected : [])
+                                Button("Close Tab", systemImage: "xmark") {
                                     browser.change(["op":"close","id":tab.id])
-                                }.labelStyle(.iconOnly).foregroundStyle(.secondary)
+                                }
+                                .labelStyle(.iconOnly).font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.secondary).frame(width: 36, height: 36)
                             }
-                            Button {
-                                browser.change(["op":"select","id":tab.id])
-                                dismiss()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(tab.label).font(.headline).lineLimit(2)
-                                    Text(URL(string: tab.url)?.host ?? "Helium")
-                                        .foregroundStyle(.secondary).font(.caption).lineLimit(1)
-                                }.frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }.foregroundStyle(.primary)
+                            .buttonStyle(.plain)
+                            .listRowBackground(tab.id == browser.tab.id ? Palette.field : Color.clear)
                         }
-                        .padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 18))
-                        .overlay {
-                            if browser.tab.id == tab.id {
-                                RoundedRectangle(cornerRadius: 18).stroke(.tint, lineWidth: 2)
-                            }
+                        if incognito {
+                            Button("Close Incognito Tabs", role: .destructive) {
+                                browser.change(["op":"closePrivate"])
+                            }.foregroundStyle(Palette.error).listRowBackground(Color.clear)
                         }
                     }
-                }.padding()
-            }
-            if showPrivate && browser.privateCount > 0 {
-                Button("Close All Private Tabs", role: .destructive) {
-                    browser.change(["op":"closePrivate"])
-                    dismiss()
                 }
             }
-            Button {
-                browser.newTab(showPrivate)
-                dismiss()
-            } label: {
-                Label(showPrivate ? "New Private Tab" : "New Tab", systemImage: "plus")
-            }.buttonStyle(.borderedProminent).padding()
         }
+        .listStyle(.plain).heliumSheet()
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tabs")
     }
 
     private var library: some View {
@@ -95,11 +82,10 @@ struct BrowserPanel: View {
                     browser.go(page.url)
                     dismiss()
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(page.label).lineLimit(1)
-                        Text(page.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }.swipeActions {
+                    PageRow(icon: browser.icon(page.url), title: page.label, url: page.url)
+                }
+                .listRowBackground(Color.clear)
+                .swipeActions {
                     if panel == .bookmarks {
                         Button("Remove", role: .destructive) { browser.send(["op":"remove","url":page.url]) }
                     }
@@ -107,9 +93,11 @@ struct BrowserPanel: View {
             }
             if panel == .history && !pages.isEmpty {
                 Button("Clear History", role: .destructive) { browser.send(["op":"clearHistory"]) }
+                    .foregroundStyle(Palette.error).listRowBackground(Color.clear)
             }
         }
-        .searchable(text: $query)
+        .listStyle(.plain).heliumSheet()
+        .searchable(text: $query, prompt: panel == .history ? "Search history" : "Search bookmarks")
         .overlay {
             if matches.isEmpty { ContentUnavailableView("No items", systemImage: "tray") }
         }
@@ -124,12 +112,16 @@ struct BrowserPanel: View {
 
     private var settings: some View {
         Form {
-            Picker("Search engine", selection: Binding(get: { browser.session.engine }, set: { name in
-                browser.send(["op":"engine","name":name])
-            })) {
-                ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { Text($0) }
-            }
-            Toggle("Block common trackers", isOn: option("blocker", \.blocker))
+            Section("Search engine") {
+                Picker("Used in the address bar", selection: Binding(get: { browser.session.engine }, set: { name in
+                    browser.send(["op":"engine","name":name])
+                })) {
+                    ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { Text($0) }
+                }
+            }.listRowBackground(Palette.field)
+            Section("Privacy and security") {
+                Toggle("Block common trackers", isOn: option("blocker", \.blocker))
+            }.listRowBackground(Palette.field)
             Section {
                 if #available(iOS 18.6, *) {
                     Toggle("uBlock Origin Lite", isOn: option("ublock", \.ublock))
@@ -153,14 +145,16 @@ struct BrowserPanel: View {
                 }
                 Button("Import Extension ZIP", systemImage: "square.and.arrow.down") { importing = true }
             } header: {
-                Text("Web extensions")
+                Text("Extensions")
             } footer: {
                 Text("Bundled extensions can read and change all sites in regular tabs. Changes reload tabs and discard form edits.")
-            }
+            }.listRowBackground(Palette.field)
             Section {
-                Button("Clear Browsing Data", role: .destructive) { confirmClear = true }
+                Button("Delete Browsing Data", role: .destructive) { confirmClear = true }.foregroundStyle(Palette.error)
             } footer: { Text("Closes tabs and removes history, cookies and site data. Bookmarks are kept.") }
+                .listRowBackground(Palette.field)
         }
+        .heliumSheet()
         .fileImporter(isPresented: $importing, allowedContentTypes: [.zip]) { result in
             Task {
                 do { candidate = try await ExtensionFile.review(result.get()) }
@@ -193,8 +187,8 @@ struct BrowserPanel: View {
         }
         .alert("Extension error", isPresented: Binding(get: { importError != nil },
             set: { if !$0 { importError = nil } })) { Button("OK") {} } message: { Text(importError ?? "") }
-        .confirmationDialog("Close all tabs and clear browsing data?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear Data", role: .destructive) {
+        .confirmationDialog("Close all tabs and delete browsing data?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Delete Data", role: .destructive) {
                 let refresh = changed
                 changed = false
                 dismiss()
@@ -204,5 +198,23 @@ struct BrowserPanel: View {
                 }
             }
         }
+    }
+}
+
+private struct PageRow: View {
+    let icon: UIImage?
+    let title: String
+    let url: String
+    var body: some View {
+        HStack(spacing: 12) {
+            SiteIcon(image: icon, url: url, size: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                if let host = Address(url)?.host {
+                    Text(host).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.head)
+                }
+            }
+            Spacer(minLength: 0)
+        }.frame(minHeight: 36).contentShape(Rectangle())
     }
 }
