@@ -86,7 +86,7 @@ struct TabOverview: View {
                 Segments(options: [("Incognito", true), ("\(count) Tab\(count == 1 ? "" : "s")", false)],
                          selection: $incognito.animation(.snappy)).frame(maxWidth: 230)
                 Spacer(minLength: 0)
-                Button("Done", systemImage: "checkmark", action: hide).buttonStyle(IconStyle(icon: BarIcon()))
+                Button("Done", systemImage: "checkmark", action: { hide() }).buttonStyle(IconStyle(icon: BarIcon()))
             }
         }
         .padding(.horizontal, theme.docked ? 8 : 16).padding(.top, 6).padding(.bottom, theme.docked ? 6 : -6)
@@ -116,7 +116,7 @@ struct TabOverview: View {
             return
         }
         flight = Flight(image: image, card: page(card), open: false)
-        withAnimation(.spring(duration: 0.4, bounce: 0.12)) { flight?.open = true } completion: { hide() }
+        withAnimation(.spring(duration: 0.4, bounce: 0.12)) { flight?.open = true } completion: { hide(.none) }
     }
 
     private func close(_ tab: Tab) {
@@ -160,11 +160,11 @@ struct TabOverview: View {
     }
 
     /// Leaving the overview shows the kind of tabs that was being looked at, when there are any.
-    private func hide() {
+    private func hide(_ animation: Animation? = .snappy) {
         if browser.tab.private != incognito, let last = browser.session.tabs.last(where: { $0.private == incognito }) {
             browser.change(["op": "select", "id": last.id])
         }
-        withAnimation(.snappy) { shown = false }
+        withAnimation(animation) { shown = false }
     }
 }
 

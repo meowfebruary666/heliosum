@@ -444,7 +444,7 @@ struct SparkLayer: View {
 
     private func draw(_ context: GraphicsContext, _ event: Sparks.Event, _ age: Double) {
         let part = min(max(age / Sparks.length, 0), 1)
-        let count = event.area.width > 100 ? 90 : 26
+        let count = event.area.width > 100 ? (theme.kind == .material ? 48 : 90) : 26
         let middle = CGPoint(x: event.area.midX, y: event.area.midY)
         for index in 0..<count {
             let x = Double(event.area.minX) + Motion.noise(index) * Double(event.area.width)
@@ -471,7 +471,7 @@ struct SparkLayer: View {
             case .material:
                 let out = 1 - pow(1 - part, 3)
                 let point = CGPoint(x: x + sideways * out * speed, y: y + along * out * speed + part * part * 60)
-                let colors = [theme.accent, theme.tile, theme.secondary]
+                let colors = [theme.accent, theme.tile, theme.accent.opacity(0.4)]
                 context.fill(Motion.cookie(point, size * 1.3 * fade, lobes: (4 + index % 5, 8), depth: 0.18, turn: age * 5 * speed),
                              with: .color(colors[index % 3]))
             case .glass:

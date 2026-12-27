@@ -161,7 +161,11 @@ struct BrowserScreen: View {
     private func showTabs() {
         editing = false
         // The overview starts from the picture of the page.
-        browser.capture { withAnimation(.snappy) { overview = true } }
+        browser.capture {
+            // That picture looks like the page it covers, so nothing has to fade.
+            let covered = Motion.on && browser.previews[browser.tab.id] != nil
+            withAnimation(covered ? nil : .snappy) { overview = true }
+        }
     }
 
     /// Carries out a request from outside the app once the tabs are ready.
