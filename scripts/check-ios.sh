@@ -51,7 +51,7 @@ run() {
     xcodebuild "$@" "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" ONLY_ACTIVE_ARCH=YES || status=$?
     xcrun xcresulttool export attachments --path "$bundle" --output-path "build/Screenshots/$look" || true
 }
-run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark
-run dark build/Dark.xcresult test-without-building -only-testing:HeliumUITests/InterfaceTests/testDark
+run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark -skip-testing:HeliumUITests/InterfaceTests/testSheetsDark
+run dark build/Dark.xcresult test-without-building -only-testing:HeliumUITests/InterfaceTests/testDark -only-testing:HeliumUITests/InterfaceTests/testSheetsDark
 if [[ "$previous" == light || "$previous" == dark ]]; then xcrun simctl ui "$device" appearance "$previous"; fi
 exit "$status"

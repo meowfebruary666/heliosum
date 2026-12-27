@@ -62,6 +62,32 @@ final class InterfaceTests: XCTestCase {
     func testLight() { walk(.light) }
     func testDark() { walk(.dark) }
 
+    /// Opens each sheet from the menu in every theme.
+    func testSheetsLight() { sheets(.light) }
+    func testSheetsDark() { sheets(.dark) }
+
+    private func sheets(_ appearance: XCUIDevice.Appearance) {
+        continueAfterFailure = true
+        for theme in ["glass", "helium", "nothing", "material"] {
+            launch(theme, appearance)
+            for item in ["Bookmarks", "History", "Settings"] {
+                menu(item)
+                let opened = app.navigationBars[item].waitForExistence(timeout: 5)
+                XCTAssertTrue(opened, "\(item) did not open in \(theme)")
+                if item == "Settings" || !opened {
+                    capture("\(theme)-\(opened ? "" : "failed-")\(item.lowercased())-\(appearance == .dark ? "dark" : "light")")
+                }
+                if opened {
+                    app.navigationBars[item].buttons["Done"].tap()
+                    XCTAssertTrue(app.navigationBars[item].waitForNonExistence(timeout: 5))
+                } else {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.4)).tap()
+                }
+            }
+            app.terminate()
+        }
+    }
+
     /// Uses every part of the browser in one theme, then looks at the main screens in the others.
     private func walk(_ appearance: XCUIDevice.Appearance) {
         let suffix = appearance == .dark ? "dark" : "light"
@@ -115,9 +141,6 @@ final class InterfaceTests: XCTestCase {
         capture("glass-tabs-\(suffix)")
         app.buttons["New Tab"].firstMatch.tap()
         capture("glass-start-\(suffix)")
-        menu("Settings")
-        XCTAssertTrue(app.buttons["Material 3"].waitForExistence(timeout: 5))
-        capture("glass-settings-\(suffix)")
 
         for theme in ["helium", "nothing", "material"] {
             app.terminate()
@@ -131,9 +154,6 @@ final class InterfaceTests: XCTestCase {
             capture("\(theme)-tabs-\(suffix)")
             // The empty tab from before is last, so the next theme starts on it.
             app.buttons.matching(identifier: "tab").matching(NSPredicate(format: "label == 'New Tab'")).firstMatch.tap()
-            menu("Settings")
-            XCTAssertTrue(app.buttons["Material 3"].waitForExistence(timeout: 5))
-            capture("\(theme)-settings-\(suffix)")
         }
     }
 }
