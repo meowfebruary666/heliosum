@@ -123,8 +123,11 @@ final class InterfaceTests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
             Thread.sleep(forTimeInterval: 2)
+            // The tap must land on an empty new tab page, not on a website.
+            menu("New Tab")
+            Thread.sleep(forTimeInterval: 1.5)
             mark("\(theme)-touch")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.26)).tap()
             Thread.sleep(forTimeInterval: 1.5)
             open("example.com")
             XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 20))

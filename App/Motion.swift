@@ -47,18 +47,33 @@ enum Motion {
     }
 }
 
+/// Counts the time of frames that were drawn, so that an animation waits for a busy app and nothing is skipped.
+final class FrameClock {
+    private var last: Double?
+    private(set) var time: Double
+
+    init(_ start: Double = 0) { time = start }
+
+    func advance(to now: Double) -> Double {
+        if let last { time += min(max(now - last, 0), 0.05) }
+        last = now
+        return time
+    }
+}
+
 // MARK: Opening the app
 
 /// The first second and a half. Touches pass through, so nobody has to wait for it.
 struct Intro: View {
     let done: () -> Void
     @Environment(\.theme) private var theme
-    @State private var start = Date.now
+    // Starts a little late, while iOS is still zooming the app in.
+    @State private var clock = FrameClock(-0.2)
     private static let length = 1.7
 
     var body: some View {
         TimelineView(.animation) { now in
-            let time = now.date.timeIntervalSince(start)
+            let time = clock.advance(to: now.date.timeIntervalSinceReferenceDate)
             Canvas { context, size in
                 switch theme.kind {
                 case .helium: atom(context, size, time)
@@ -69,10 +84,12 @@ struct Intro: View {
             }
             .background(theme.page)
             .opacity(1 - Motion.ramp(time, 1.3, Self.length))
+            .onChange(of: time >= Self.length) { done() }
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         .task {
-            try? await Task.sleep(for: .seconds(Self.length))
+            // Whatever happens, the app must not stay covered.
+            try? await Task.sleep(for: .seconds(6))
             done()
         }
     }
@@ -166,7 +183,7 @@ struct Intro: View {
         ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
         ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
         ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-        ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
+        ["111", "010", "010", "010", "010", "010", "111"],
         ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
         ["10001", "11011", "10101", "10101", "10001", "10001", "10001"]
     ]
@@ -196,7 +213,8 @@ struct Intro: View {
         for (index, letter) in Self.letters.enumerated() {
             for (line, bits) in letter.enumerated() {
                 for (offset, bit) in bits.enumerated() where bit == "1" {
-                    let column = 3 + index * 6 + offset
+                    // The I, the fourth letter, is two dots narrower than the others.
+                    let column = 4 + index * 6 - (index > 3 ? 2 : 0) + offset
                     let seed = index * 100 + line * 10 + offset
                     let delay = 0.15 + Motion.noise(seed) * 0.4
                     let shown = Motion.ramp(time, delay, delay + 0.2)
@@ -540,7 +558,7 @@ final class Reveal: UIView {
     private let kind: Theme.Kind
     private let origin: CGPoint
     private var link: CADisplayLink?
-    private var start: CFTimeInterval = 0
+    private let clock = FrameClock()
     private static let length = 0.85
 
     static func run(from point: CGPoint?, theme: Theme, change: () -> Void) {
@@ -579,7 +597,6 @@ final class Reveal: UIView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private func begin() {
-        start = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -594,7 +611,7 @@ final class Reveal: UIView {
     }
 
     @objc private func tick() {
-        let part = min((CACurrentMediaTime() - start) / Self.length, 1)
+        let part = min(clock.advance(to: CACurrentMediaTime()) / Self.length, 1)
         guard part < 1, window != nil else {
             finish()
             return
