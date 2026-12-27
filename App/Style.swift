@@ -65,6 +65,24 @@ struct HeliumMark: Shape {
     }
 }
 
+/// Chromium's site information icon: two sliders set in opposite directions.
+struct TuneMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = min(rect.width, rect.height) / 16
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + (x - 8) * unit, y: rect.midY + (y - 8) * unit)
+        }
+        var path = Path()
+        let sliders: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(4, 8, 14.5, 4.5), (12, 1.5, 8, 11.5)]
+        for (knob, start, end, y) in sliders {
+            path.addEllipse(in: CGRect(origin: point(knob - 2, y - 2), size: CGSize(width: 4 * unit, height: 4 * unit)))
+            path.move(to: point(start, y))
+            path.addLine(to: point(end, y))
+        }
+        return path
+    }
+}
+
 /// A flat square toolbar button with Helium's 8 pt pressed highlight.
 struct BarButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
@@ -83,13 +101,25 @@ extension View {
             .frame(width: Metrics.bar, height: Metrics.bar).contentShape(Rectangle())
     }
 
+    /// Cuts long text off with a fade instead of an ellipsis, like tab titles in Helium.
+    func fadingTail() -> some View {
+        lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
+                }
+            }
+    }
+
     /// Colors for lists and forms shown in sheets.
     func heliumSheet() -> some View {
         scrollContentBackground(.hidden).background(Palette.frame).tint(Palette.accent)
     }
 }
 
-/// A site icon, or the site's initial when it has none.
+/// A site icon. Without one, small icons show a globe and new tab page tiles the site's initial.
 struct SiteIcon: View {
     let image: UIImage?
     let url: String
@@ -102,12 +132,10 @@ struct SiteIcon: View {
                     .clipShape(RoundedRectangle(cornerRadius: size / 8))
             } else if url.isEmpty {
                 HeliumMark().fill(Palette.secondary)
+            } else if size < 24 {
+                Image(systemName: "globe").font(.system(size: size * 0.9)).foregroundStyle(Palette.secondary)
             } else {
-                Text(initial).font(.system(size: size * 0.7, weight: .semibold))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(width: size, height: size)
-                    .background(size < 24 ? Palette.highlight : .clear,
-                                in: RoundedRectangle(cornerRadius: size / 4))
+                Text(initial).font(.system(size: size * 0.7, weight: .semibold)).foregroundStyle(Palette.secondary)
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }

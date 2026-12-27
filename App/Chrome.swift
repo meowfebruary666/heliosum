@@ -54,10 +54,9 @@ private struct TabItem: View {
                     } else {
                         SiteIcon(image: browser.icon(tab.url), url: tab.url)
                     }
-                    Text(tab.label).font(.footnote).lineLimit(1)
-                        .foregroundStyle(active ? Palette.text : Palette.secondary)
-                    Spacer(minLength: 0)
-                }.padding(.leading, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
+                    Text(tab.label).font(.footnote).foregroundStyle(active ? Palette.text : Palette.secondary)
+                        .fadingTail()
+                }.padding(.leading, 10).padding(.trailing, active ? 0 : 6).frame(maxHeight: .infinity).contentShape(Rectangle())
             }
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityAction(named: "Close Tab", close)
@@ -112,7 +111,10 @@ struct Toolbar: View {
                 if browser.tab.private { incognito } else { extensions }
                 AppMenu(browser: browser, web: web, panel: $panel)
             }
-        }.buttonStyle(BarButtonStyle())
+        }
+        .buttonStyle(BarButtonStyle())
+        // Menu icons are the color of their text.
+        .tint(Palette.text)
     }
 
     private var incognito: some View {

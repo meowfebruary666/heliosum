@@ -20,6 +20,27 @@ final class InterfaceTests: XCTestCase {
         add(shot)
     }
 
+    /// The simulator can ignore an appearance set while it is still starting, so check the frame's color.
+    private func waitForAppearance(_ appearance: XCUIDevice.Appearance) {
+        for _ in 0..<10 {
+            if isDark(XCUIScreen.main.screenshot().image) == (appearance == .dark) { return }
+            XCUIDevice.shared.appearance = appearance
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTFail("The interface did not follow the system appearance")
+    }
+
+    /// Reads the strip along the left edge below the status bar, which shows only the window frame.
+    private func isDark(_ image: UIImage) -> Bool {
+        guard let screen = image.cgImage,
+              let edge = screen.cropping(to: CGRect(x: 0, y: screen.height / 4, width: 2, height: 2)) else { return false }
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        context?.draw(edge, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard let gray = context?.data?.load(as: UInt8.self) else { return false }
+        return gray < 128
+    }
+
     private func open(_ text: String) {
         app.buttons["address"].tap()
         let field = app.textFields.firstMatch
@@ -35,6 +56,7 @@ final class InterfaceTests: XCTestCase {
         XCUIDevice.shared.appearance = appearance
         app.launch()
         XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
+        waitForAppearance(appearance)
 
         open("example.com")
         let star = app.buttons["Bookmark This Tab"]

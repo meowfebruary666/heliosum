@@ -105,8 +105,10 @@ struct AddressBar: View {
                         Text(address.host).truncationMode(.head).foregroundStyle(Palette.text).layoutPriority(1)
                         Text(address.path).truncationMode(.tail).foregroundStyle(Palette.secondary.opacity(0.75))
                     } else {
-                        Text("Search \(browser.session.engine) or type URL")
-                            .foregroundStyle(Palette.secondary.opacity(0.75))
+                        ViewThatFits(in: .horizontal) {
+                            Text("Search \(browser.session.engine) or type URL")
+                            Text("Search or type URL")
+                        }.foregroundStyle(Palette.secondary.opacity(0.75))
                     }
                 }
                 .font(.subheadline).lineLimit(1)
@@ -134,7 +136,8 @@ struct AddressBar: View {
                     .font(.caption.weight(.medium)).foregroundStyle(Palette.error).fixedSize()
                     .padding(.horizontal, 8).frame(height: Metrics.bar)
             } else {
-                Image(systemName: "slider.horizontal.3").modifier(FieldIcon())
+                TuneMark().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .frame(width: 16, height: 16).modifier(FieldIcon())
             }
         }.accessibilityLabel(secure ? "Site information, secure" : "Site information, not secure")
     }
@@ -152,7 +155,7 @@ struct AddressBar: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").modifier(FieldIcon()).accessibilityHidden(true)
             TextField("Search \(browser.session.engine) or type URL", text: $draft)
-                .focused($focused).font(.subheadline).foregroundStyle(Palette.text)
+                .tint(Palette.accent).focused($focused).font(.subheadline).foregroundStyle(Palette.text)
                 .keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.go).onSubmit { open(draft) }
                 .onAppear { focused = true }
