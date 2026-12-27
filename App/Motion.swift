@@ -184,17 +184,19 @@ struct Intro: View {
         ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
         ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
         ["111", "010", "010", "010", "010", "010", "111"],
+        ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+        ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
         ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
         ["10001", "11011", "10101", "10101", "10001", "10001", "10001"]
     ]
 
     /// A wave runs through a dot matrix and leaves the name behind.
     private func matrix(_ context: GraphicsContext, _ size: CGSize, _ time: Double) {
-        let columns = 41
+        let columns = 53
         let pitch = Double(size.width) / Double(columns)
         let rows = Int(Double(size.height) / pitch) + 1
         let middle = rows / 2
-        let front = time * 46
+        let front = time * 60
         var faint = Path()
         for row in 0..<rows {
             for column in 0..<columns {
@@ -227,7 +229,7 @@ struct Intro: View {
         }
         context.fill(lit, with: .color(theme.text))
         let blink = Int(time * 6) % 2 == 0 ? 1.0 : 0.25
-        let dot = CGPoint(x: (38 + 0.5) * pitch, y: (Double(middle + 3) + 0.5) * pitch)
+        let dot = CGPoint(x: (50 + 0.5) * pitch, y: (Double(middle + 3) + 0.5) * pitch)
         context.fill(Motion.circle(dot, pitch * 0.5 * Motion.ramp(time, 0.5, 0.6)), with: .color(theme.accent.opacity(blink)))
     }
 

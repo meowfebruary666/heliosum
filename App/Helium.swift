@@ -151,7 +151,7 @@ struct BrowserScreen: View {
     private func report() {
         guard let message = browser.message else { return }
         browser.message = nil
-        Dialog(title: "Helium", message: message).show()
+        Dialog(title: "Heliosum", message: message).show()
     }
 
     private func showTabs() {

@@ -112,10 +112,10 @@ struct IncognitoPage: View {
                     .frame(maxWidth: .infinity).accessibilityHidden(true)
                 Text("You’ve gone Incognito").font(theme.font(.title2, .medium)).foregroundStyle(theme.text)
                 Text("""
-                Helium will not save anything about your browsing in Incognito, but downloads will stick around. \
+                Heliosum will not save anything about your browsing in Incognito, but downloads will stick around. \
                 Your browsing won’t leave any traces on this device, and other users won’t be able to see your activity.
                 """)
-                list("Helium won’t save:", ["Your browsing history", "Cookies and site data", "Information entered in forms"])
+                list("Heliosum won’t save:", ["Your browsing history", "Cookies and site data", "Information entered in forms"])
                 list("Your activity might still be visible to:",
                      ["Websites you visit", "Your employer or school", "Your internet service provider"])
             }

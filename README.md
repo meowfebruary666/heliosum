@@ -1,6 +1,6 @@
-# Helium for iPhone
+# Heliosum
 
-Unofficial Rust, SwiftUI and WebKit feature port. Requires iOS 18.4 or newer. uBlock Origin Lite requires iOS 18.6 or newer.
+Helium for iPhone: an unofficial Rust, SwiftUI and WebKit port of the [Helium](https://helium.computer) browser. It is not affiliated with Helium. Requires iOS 18.4 or newer. uBlock Origin Lite requires iOS 18.6 or newer.
 
 ## Interface
 
@@ -43,11 +43,11 @@ Choose the Helium scheme and an iPhone. Device builds need your signing team and
 
 ## GitHub Actions
 
-Push the project to GitHub with Actions enabled. In **Actions → Build Helium for iPhone**, open the run and download **Helium-iPhone-unsigned** under Artifacts. Extract the ZIP to get the IPA. It needs Apple signing before installation. Check the separate iOS 27 simulator test step for results, and **Screenshots** for pictures of each screen.
+Push the project to GitHub with Actions enabled. In **Actions → Build Heliosum**, open the run and download **Heliosum-iPhone-unsigned** under Artifacts. Extract the ZIP to get the IPA. It needs Apple signing before installation. The simulator tests run only when the workflow is started by hand or the commit message contains `[test]`. They also save **Screenshots** of each screen.
 
 ## Extensions
 
-Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-ons and tap **Add to Helium**, or import a ZIP, CRX or XPI file in Settings. Review its access before adding it. The package is downloaded from the store directly, without cookies, and the signature of Chrome and Edge packages is checked. WebKit decides what works: extensions that need a companion app, or browser features iPhone lacks, load only in part. Extensions are not updated automatically; add one again to update it. Private tabs exclude extensions. Changing extensions reloads tabs.
+Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-ons and tap **Add to Heliosum**, or import a ZIP, CRX or XPI file in Settings. Review its access before adding it. The package is downloaded from the store directly, without cookies, and the signature of Chrome and Edge packages is checked. WebKit decides what works: extensions that need a companion app, or browser features iPhone lacks, load only in part. Extensions are not updated automatically; add one again to update it. Private tabs exclude extensions. Changing extensions reloads tabs.
 
 ## Sources
 

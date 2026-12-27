@@ -129,7 +129,7 @@ struct BrowserPanel: View {
                 ForEach(imports, id: \.self) { url in imported(url) }
             }
             ThemedSection(title: "Add extensions",
-                          footer: "Open an extension’s page in a store, then tap Add to Helium. Extensions run in regular tabs only, and some need features iPhone does not have. Changes reload tabs and discard form edits.") {
+                          footer: "Open an extension’s page in a store, then tap Add to Heliosum. Extensions run in regular tabs only, and some need features iPhone does not have. Changes reload tabs and discard form edits.") {
                 ForEach(Self.stores, id: \.name) { store in
                     RowButton(title: store.name, icon: "bag") {
                         browser.newTab(false, request: URLRequest(url: store.url))

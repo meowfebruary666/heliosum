@@ -22,8 +22,8 @@ if [[ "$phase" == all || "$phase" == build ]]; then
     stage=$(mktemp -d "$PWD/build/ipa.XXXXXX")
     trap 'rm -rf "$stage"' EXIT
     ditto "$app" "$stage/Payload/Helium.app"
-    ditto -c -k --keepParent "$stage/Payload" build/Helium-unsigned.ipa
-    unzip -tq build/Helium-unsigned.ipa
+    ditto -c -k --keepParent "$stage/Payload" build/Heliosum-unsigned.ipa
+    unzip -tq build/Heliosum-unsigned.ipa
     if [[ "$phase" == build ]]; then exit 0; fi
 fi
 device=$(xcrun simctl list devices available --json | python3 -c '

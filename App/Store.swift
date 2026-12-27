@@ -121,7 +121,7 @@ struct StoreButton: View {
         } label: {
             HStack(spacing: 8) {
                 if loading { Spinner(color: theme.onAccent) } else { Image(systemName: "puzzlepiece.extension.fill") }
-                Text(installed ? "Update in Helium" : "Add to Helium")
+                Text(installed ? "Update in Heliosum" : "Add to Heliosum")
             }
             .font(theme.label(.subheadline)).foregroundStyle(theme.onAccent)
             .padding(.horizontal, 18).frame(height: 44)

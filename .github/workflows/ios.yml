@@ -1,4 +1,4 @@
-name: Build Helium for iPhone
+name: Build Heliosum
 on:
   push:
     paths-ignore: ['**.md']
@@ -20,8 +20,8 @@ jobs:
         run: bash scripts/check-ios.sh 27 build
       - uses: actions/upload-artifact@v7
         with:
-          name: Helium-iPhone-unsigned
-          path: build/Helium-unsigned.ipa
+          name: Heliosum-iPhone-unsigned
+          path: build/Heliosum-unsigned.ipa
           if-no-files-found: error
   test:
     # The slow part: only when started by hand or when the commit message asks for it.
