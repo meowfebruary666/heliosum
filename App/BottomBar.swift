@@ -261,7 +261,7 @@ private struct LoadingLine: View {
                 }.stroke(theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [0.01, 6]))
             }.frame(height: 6)
         case .material:
-            theme.accent.frame(height: 4)
+            WavyLine()
         case .helium, .glass:
             ZStack(alignment: .bottomTrailing) {
                 Capsule().fill(theme.accent.opacity(0.64)).frame(height: 1.5)

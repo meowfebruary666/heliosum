@@ -7,7 +7,7 @@ if (( ${sdk%%.*} < major )); then
     echo "Select Xcode with iOS $major SDK or newer." >&2
     exit 1
 fi
-# all, build (the app only), test (both appearances), light or dark (one of them)
+# all, build (the app only), test (both appearances), light or dark (one of them), motion (animations, on video)
 phase=${2:-all}
 args=(-project Helium.xcodeproj -scheme Helium -derivedDataPath "$PWD/build/DerivedData")
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -38,7 +38,7 @@ for key,group in json.load(sys.stdin)["devices"].items():
         devices.extend((v,d["udid"]) for d in group if d["name"].startswith("iPhone"))
 if not devices: sys.exit(f"Install an iOS {major} iPhone simulator.")
 print(max(devices)[1])' "$major")
-rm -rf build/Tests.xcresult build/Dark.xcresult build/Screenshots
+rm -rf build/Tests.xcresult build/Dark.xcresult build/Motion.xcresult build/Screenshots
 mkdir -p build/Screenshots
 xcrun simctl bootstatus "$device" -b
 previous=$(xcrun simctl ui "$device" appearance)
@@ -52,8 +52,22 @@ run() {
     xcodebuild "$@" "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" ONLY_ACTIVE_ARCH=YES || status=$?
     xcrun xcresulttool export attachments --path "$bundle" --output-path "build/Screenshots/$look" || true
 }
+if [[ "$phase" == motion ]]; then
+    xcodebuild build-for-testing "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES
+    xcrun simctl io "$device" recordVideo --codec h264 --force build/Screenshots/motion.mp4 2> build/record.log &
+    recorder=$!
+    for _ in $(seq 60); do grep -q "Recording started" build/record.log && break; sleep 0.5; done
+    echo "MOTION start $(python3 -c 'import time; print(time.time())')"
+    run light build/Motion.xcresult test -only-testing:HeliumUITests/InterfaceTests/testMotion
+    kill -INT "$recorder"
+    wait "$recorder" || true
+    cat build/record.log
+    exit "$status"
+fi
 if [[ "$phase" != dark ]]; then
-    run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark -skip-testing:HeliumUITests/InterfaceTests/testSheetsDark
+    skip=()
+    if [[ "$phase" == light ]]; then skip=(-skip-testing:HeliumUITests/InterfaceTests/testMotion); fi
+    run light build/Tests.xcresult test ${skip[@]+"${skip[@]}"} -skip-testing:HeliumUITests/InterfaceTests/testDark -skip-testing:HeliumUITests/InterfaceTests/testSheetsDark
 fi
 if [[ "$phase" != light ]]; then
     run dark build/Dark.xcresult test -only-testing:HeliumUITests/InterfaceTests/testDark -only-testing:HeliumUITests/InterfaceTests/testSheetsDark

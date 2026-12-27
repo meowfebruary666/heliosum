@@ -9,6 +9,8 @@ struct BrowserPanel: View {
     @Environment(\.theme) private var theme
     @AppStorage(Theme.storage) private var look = Theme.Kind.helium
     @AppStorage(PageFont.storage) private var pageFont = true
+    @AppStorage(Motion.storage) private var motion = true
+    @State private var spots: [Theme.Kind: CGPoint] = [:]
     @State private var query = ""
     @State private var changed = false
     @State private var importing = false
@@ -48,7 +50,10 @@ struct BrowserPanel: View {
                 }
             }
             if panel == .history && !pages.isEmpty {
-                RowButton(title: "Clear History", icon: "trash", destructive: true) { browser.send(["op":"clearHistory"]) }
+                RowButton(title: "Clear History", icon: "trash", destructive: true) {
+                    Sparks.shared.fireEverywhere()
+                    withAnimation { _ = browser.send(["op":"clearHistory"]) }
+                }
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
         }
@@ -88,15 +93,20 @@ struct BrowserPanel: View {
     private var settings: some View {
         ThemedList {
             ThemedSection(title: "Theme",
-                          footer: "The Helium theme keeps each website’s own font. Code and icons always do.") {
+                          footer: "The Helium theme keeps each website’s own font. Code and icons always do. Animations also rest in Low Power Mode and with Reduce Motion.") {
                 HStack(spacing: 10) {
                     ForEach(Theme.Kind.allCases) { kind in
-                        Button { look = kind } label: { ThemePreview(theme: .of(kind), selected: look == kind) }
+                        Button { choose(kind) } label: { ThemePreview(theme: .of(kind), selected: look == kind) }
                             .buttonStyle(PressStyle()).accessibilityLabel(kind.name)
+                            .onGeometryChange(for: CGPoint.self) { area in
+                                let frame = area.frame(in: .global)
+                                return CGPoint(x: frame.midX, y: frame.midY)
+                            } action: { spots[kind] = $0 }
                             .accessibilityAddTraits(look == kind ? .isSelected : [])
                     }
                 }.padding(.vertical, 6).sensoryFeedback(.selection, trigger: look)
                 Toggle("Use theme font on websites", isOn: $pageFont)
+                Toggle("Animations", isOn: $motion)
             }
             ThemedSection(title: "Search engine") {
                 ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { name in
@@ -150,6 +160,11 @@ struct BrowserPanel: View {
         }
     }
 
+    private func choose(_ kind: Theme.Kind) {
+        guard kind != look else { return }
+        Reveal.run(from: spots[kind], theme: .of(kind)) { look = kind }
+    }
+
     private var imports: [URL] {
         browser.addons.names.keys.filter { !removed.contains($0) }.sorted { $0.path < $1.path }
     }
@@ -183,6 +198,7 @@ struct BrowserPanel: View {
             let refresh = changed
             changed = false
             dismiss()
+            Sparks.shared.fireEverywhere()
             Task {
                 await browser.clearData()
                 if refresh { reload() }

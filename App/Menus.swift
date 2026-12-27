@@ -36,13 +36,20 @@ struct MenuContent {
                 let address = browser.tab.url
                 let saved = browser.session.bookmarks.contains { $0.url == address }
                 current.append(MenuEntry(title: saved ? "Remove Bookmark" : "Add Bookmark", icon: saved ? "star.fill" : "star") {
-                    if saved { browser.send(["op": "remove", "url": address]) } else { browser.send(["op": "bookmark"]) }
+                    if saved {
+                        browser.send(["op": "remove", "url": address])
+                    } else {
+                        browser.send(["op": "bookmark"])
+                        Sparks.shared.fireAtMenu()
+                    }
                 })
             }
         }
         var incognito: [MenuEntry] = []
         if browser.privateCount > 0 {
-            incognito.append(MenuEntry(title: "Close Incognito Tabs", icon: "xmark") { browser.change(["op": "closePrivate"]) })
+            incognito.append(MenuEntry(title: "Close Incognito Tabs", icon: "xmark") {
+                Reveal.run(from: nil, theme: .current) { browser.change(["op": "closePrivate"]) }
+            })
         }
         return [
             [MenuEntry(title: "New Tab", icon: "plus.square") { open(incognito: false) },
@@ -83,7 +90,11 @@ struct MenuContent {
 
     private func open(incognito: Bool) {
         browser.capture()
-        browser.newTab(incognito)
+        if incognito == browser.tab.private {
+            browser.newTab(incognito)
+        } else {
+            Reveal.run(from: nil, theme: .current) { browser.newTab(incognito) }
+        }
     }
 
     private static func share(_ url: URL) {
@@ -116,6 +127,7 @@ struct MenuLayer: View {
     let content: MenuContent
     let close: () -> Void
     @Environment(\.theme) private var theme
+    @State private var open = !Motion.on
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: theme.kind == .helium ? 10 : theme.kind == .nothing ? 24 : 4)
@@ -131,8 +143,10 @@ struct MenuLayer: View {
             .overlay { if theme.kind != .material { shape.strokeBorder(theme.outline, lineWidth: 1) } }
             .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
             .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, theme.inset + 10)
+            .scaleEffect(open ? 1 : 0.3, anchor: menu == .main ? .bottomTrailing : .bottomLeading)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .onAppear { withAnimation(.spring(duration: 0.38, bounce: 0.32)) { open = true } }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
     }
 

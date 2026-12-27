@@ -114,6 +114,61 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(toggle.exists, "No switch in \(theme)")
     }
 
+    /// Runs the animations. scripts/check-ios.sh records them, and the marks say where each one is in the video.
+    func testMotion() {
+        func mark(_ name: String) { print("MOTION \(name) \(Date().timeIntervalSince1970)") }
+        for theme in ["helium", "glass", "nothing", "material"] {
+            app.launchArguments = ["-theme", theme]
+            mark("\(theme)-launch")
+            app.launch()
+            XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
+            Thread.sleep(forTimeInterval: 2)
+            mark("\(theme)-touch")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            open("example.com")
+            XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 20))
+            mark("\(theme)-menu")
+            app.buttons["Menu"].tap()
+            let add = app.buttons["Add Bookmark"]
+            let adding = add.waitForExistence(timeout: 3)
+            mark("\(theme)-bookmark")
+            (adding ? add : app.buttons["Remove Bookmark"]).tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            menu("New Tab")
+            open("https://en.wikipedia.org/wiki/Helium")
+            XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 30))
+            mark("\(theme)-tabs")
+            app.buttons["address"].swipeUp()
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1)
+            let count = app.buttons.matching(identifier: "tab").count
+            mark("\(theme)-close")
+            app.buttons.matching(identifier: "Close Tab").firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertLessThan(app.buttons.matching(identifier: "tab").count, max(count, 2))
+            mark("\(theme)-open")
+            app.buttons.matching(identifier: "tab").firstMatch.tap()
+            XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+        // A launch argument would hold on to its theme, so this starts without one.
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        menu("Settings")
+        for name in ["Liquid Glass", "Nothing", "Material 3", "Helium"] {
+            let choice = app.buttons[name]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            mark("choose-\(name.replacingOccurrences(of: " ", with: ""))")
+            choice.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(app.buttons[name].isSelected, name)
+        }
+        mark("end")
+    }
+
     /// Adds an extension from its store page and finds it in Settings.
     func testStore() {
         launch("glass", .light)

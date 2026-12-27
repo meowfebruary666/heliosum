@@ -119,14 +119,17 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     /// Takes a picture of the current page for the tab overview.
-    func capture() {
-        guard let view = web, view.url != nil, view.window != nil, view.bounds.width > 0 else { return }
+    func capture(then: @escaping () -> Void = {}) {
+        guard let view = web, view.url != nil, view.window != nil, view.bounds.width > 0 else {
+            then()
+            return
+        }
         let id = tab.id
         let configuration = WKSnapshotConfiguration()
         configuration.snapshotWidth = 360
         view.takeSnapshot(with: configuration) { [weak self] image, _ in
-            guard let self, let image, self.views[id] === view else { return }
-            self.previews[id] = image
+            if let self, let image, self.views[id] === view { self.previews[id] = image }
+            then()
         }
     }
 

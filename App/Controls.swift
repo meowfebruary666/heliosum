@@ -77,6 +77,7 @@ struct SheetScreen<Content: View>: View {
             }
         }
         .toggleStyle(ThemeToggle()).tint(theme.accent)
+        .overlay { SparkLayer() }
     }
 
     private var header: some View {

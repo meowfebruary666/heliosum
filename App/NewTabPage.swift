@@ -5,6 +5,7 @@ struct NewTabPage: View {
     @ObservedObject var browser: Browser
     let open: (String) -> Void
     @Environment(\.theme) private var theme
+    @State private var touches: [Touch] = []
     private let columns = 4
 
     /// Bookmarks, then recently visited sites, without repeating a site from history.
@@ -25,7 +26,9 @@ struct NewTabPage: View {
                     header
                     ForEach(Array(stride(from: 0, to: pages.count, by: columns)), id: \.self) { start in
                         HStack(spacing: 0) {
-                            ForEach(pages[start..<min(start + columns, pages.count)]) { tile($0) }
+                            ForEach(pages[start..<min(start + columns, pages.count)]) { page in
+                                tile(page).modifier(Arrive(order: pages.firstIndex { $0.id == page.id } ?? 0))
+                            }
                             // Safari fills rows from the leading edge.
                             if theme.kind == .glass { Spacer(minLength: 0) }
                         }
@@ -33,9 +36,13 @@ struct NewTabPage: View {
                 }
                 .frame(maxWidth: 88 * CGFloat(columns))
                 .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: theme.kind == .glass ? .top : .center)
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .global) { point in
+                    touches = touches.suffix(3) + [Touch(point: point, time: .now)]
+                }
             }.scrollBounceBehavior(.basedOnSize)
         }
-        .background { if theme.kind == .nothing { DotGrid().ignoresSafeArea() } }
+        .background { Ambient(touches: touches).ignoresSafeArea() }
         .background(theme.page.ignoresSafeArea())
     }
 
@@ -82,22 +89,6 @@ struct NewTabPage: View {
                 }
             }
         }
-    }
-}
-
-/// Nothing's dot matrix, faint enough to read over.
-private struct DotGrid: View {
-    @Environment(\.theme) private var theme
-    var body: some View {
-        Canvas { context, size in
-            var dots = Path()
-            for x in stride(from: CGFloat(7), to: size.width, by: 14) {
-                for y in stride(from: CGFloat(7), to: size.height, by: 14) {
-                    dots.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
-                }
-            }
-            context.fill(dots, with: .color(theme.outline))
-        }.accessibilityHidden(true)
     }
 }
 

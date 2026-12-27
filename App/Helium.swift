@@ -29,6 +29,7 @@ struct BrowserScreen: View {
     @State private var revision = 0
     @State private var candidate: ExtensionFile?
     @State private var menu: BarMenu?
+    @State private var intro = Motion.on
 
     private var theme: Theme { .of(look) }
 
@@ -44,13 +45,15 @@ struct BrowserScreen: View {
                     .accessibilityHidden(overview || menu != nil)
                 if let menu {
                     MenuLayer(browser: browser, menu: menu, content: menus) { self.menu = nil }
-                        .transition(.scale(scale: 0.92, anchor: menu == .main ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
+                        .transition(.opacity)
                 }
                 if overview {
                     TabOverview(browser: browser, shown: $overview)
-                        .transition(.scale(scale: 1.08).combined(with: .opacity)).zIndex(1)
+                        .transition(Motion.on ? AnyTransition.opacity : AnyTransition.scale(scale: 1.08).combined(with: .opacity)).zIndex(1)
                 }
             }
+            SparkLayer().zIndex(2)
+            if intro { Intro { intro = false }.zIndex(3) }
         }
         .animation(.snappy(duration: 0.18), value: menu)
         .tint(theme.accent)
@@ -157,8 +160,8 @@ struct BrowserScreen: View {
 
     private func showTabs() {
         editing = false
-        browser.capture()
-        withAnimation(.snappy) { overview = true }
+        // The overview starts from the picture of the page.
+        browser.capture { withAnimation(.snappy) { overview = true } }
     }
 
     /// Carries out a request from outside the app once the tabs are ready.

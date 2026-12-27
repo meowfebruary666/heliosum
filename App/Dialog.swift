@@ -131,7 +131,7 @@ private struct DialogView: View {
             .padding(24).frame(maxWidth: 340).background(theme.panel, in: shape)
             .overlay { if theme.kind != .material { shape.strokeBorder(theme.outline, lineWidth: 1) } }
             .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
-            .padding(28)
+            .padding(28).modifier(Arrive(from: 0.7))
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { finish(nil) }

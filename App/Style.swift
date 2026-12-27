@@ -93,13 +93,17 @@ struct IconStyle<Icon: ViewModifier>: ButtonStyle {
     let icon: Icon
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(icon).opacity(configuration.isPressed ? 0.55 : 1)
+            .scaleEffect(configuration.isPressed ? 0.86 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.5), value: configuration.isPressed)
     }
 }
 
-/// Dims a pressed button without changing its look.
+/// Dims a pressed button and lets it give a little.
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.5), value: configuration.isPressed)
     }
 }
 

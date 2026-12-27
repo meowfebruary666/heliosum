@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// A page on its way between the whole screen and its card.
+private struct Flight {
+    let image: UIImage
+    var card: CGRect
+    var open: Bool
+}
+
 /// All open tabs as a grid of page pictures, with Safari's controls below.
 struct TabOverview: View {
     @ObservedObject var browser: Browser
@@ -7,12 +14,17 @@ struct TabOverview: View {
     @Environment(\.colorScheme) private var scheme
     @State private var incognito: Bool
     @State private var query = ""
+    @State private var frames: [UInt64: CGRect] = [:]
+    @State private var flight: Flight?
     @Environment(\.theme) private var theme
 
     init(browser: Browser, shown: Binding<Bool>) {
         self.browser = browser
         _shown = shown
         _incognito = State(initialValue: browser.tab.private)
+        if Motion.on, let image = browser.previews[browser.tab.id] {
+            _flight = State(initialValue: Flight(image: image, card: .zero, open: true))
+        }
     }
 
     private var tabs: [Tab] {
@@ -32,12 +44,16 @@ struct TabOverview: View {
                                 selected: tab.id == browser.tab.id,
                                 select: { select(tab) }, close: { close(tab) })
                             .id(tab.id)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[tab.id] = $0 }
                             .contextMenu { actions(tab) }
-                            .transition(.scale(scale: 0.8).combined(with: .opacity))
+                            .transition(.departure(theme.kind))
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 24)
             }
-            .onAppear { scroll.scrollTo(browser.tab.id, anchor: .center) }
+            .onAppear {
+                scroll.scrollTo(browser.tab.id, anchor: .center)
+                land()
+            }
         }
         .overlay {
             if tabs.isEmpty {
@@ -51,6 +67,7 @@ struct TabOverview: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
         .background(theme.page.ignoresSafeArea())
+        .overlay { if let flight { picture(flight) } }
         .environment(\.colorScheme, incognito ? .dark : scheme)
         .sensoryFeedback(.selection, trigger: incognito)
         .accessibilityAddTraits(.isModal)
@@ -94,11 +111,52 @@ struct TabOverview: View {
 
     private func select(_ tab: Tab) {
         browser.change(["op": "select", "id": tab.id])
-        hide()
+        guard Motion.on, flight == nil, let image = browser.previews[tab.id], let card = frames[tab.id] else {
+            hide()
+            return
+        }
+        flight = Flight(image: image, card: page(card), open: false)
+        withAnimation(.spring(duration: 0.4, bounce: 0.12)) { flight?.open = true } completion: { hide() }
     }
 
     private func close(_ tab: Tab) {
-        withAnimation(.snappy) { browser.change(["op": "close", "id": tab.id]) }
+        if let frame = frames[tab.id] { Sparks.shared.fire(in: page(frame)) }
+        withAnimation(Motion.on ? .spring(duration: 0.55, bounce: 0.2) : .snappy) {
+            browser.change(["op": "close", "id": tab.id])
+        }
+        frames[tab.id] = nil
+    }
+
+    /// The picture's part of a card, without the title below it.
+    private func page(_ card: CGRect) -> CGRect {
+        CGRect(x: card.minX, y: card.minY, width: card.width, height: card.width / 0.74)
+    }
+
+    /// Shrinks the page that was open into its card.
+    private func land() {
+        guard flight != nil else { return }
+        let id = browser.tab.id
+        Task {
+            // Scrolling to the card takes a moment.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let card = frames[id] else {
+                flight = nil
+                return
+            }
+            flight?.card = page(card)
+            withAnimation(.spring(duration: 0.5, bounce: 0.22)) { flight?.open = false } completion: { flight = nil }
+        }
+    }
+
+    private func picture(_ flight: Flight) -> some View {
+        GeometryReader { area in
+            let frame = flight.open ? CGRect(origin: .zero, size: area.size) : flight.card
+            Image(uiImage: flight.image).resizable().scaledToFill()
+                .frame(width: frame.width, height: frame.height, alignment: .top)
+                .clipShape(RoundedRectangle(cornerRadius: flight.open ? 44 : theme.cardRadius))
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+                .position(x: frame.midX, y: frame.midY)
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
     /// Leaving the overview shows the kind of tabs that was being looked at, when there are any.
