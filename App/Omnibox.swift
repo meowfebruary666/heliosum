@@ -156,6 +156,7 @@ struct AddressBar: View {
                 .keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.go).onSubmit { open(draft) }
                 .onAppear { focused = true }
+                .onChange(of: focused) { if !focused { editing = false } }
                 .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) {
                     ($0.object as? UITextField)?.selectAll(nil)
                 }
