@@ -57,7 +57,7 @@ final class PageFont: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor static func current() -> [String: String]? {
         let settings = UserDefaults.standard
         guard settings.object(forKey: storage) as? Bool ?? true else { return nil }
-        let theme = Theme.of(settings.string(forKey: Theme.storage).flatMap(Theme.Kind.init) ?? .helium)
+        let theme = Theme.current
         // Helium itself leaves pages alone.
         if theme.kind == .helium { return nil }
         guard let family = theme.family else { return ["family": "system"] }

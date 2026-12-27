@@ -25,6 +25,7 @@ struct Session: Codable {
 struct Reply: Decodable {
     let state, disk: Session?
     let load, error: String?
+    let adapted: Bool?
 }
 
 enum Core {
@@ -39,6 +40,14 @@ enum Core {
         let data = try JSONEncoder().encode(session)
         let request = try JSONSerialization.data(withJSONObject: command)
         return try run(String(decoding: data, as: UTF8.self), String(decoding: request, as: UTF8.self))
+    }
+
+    /// Changes a package that iOS would refuse. Returns whether it had to.
+    static func adapt(_ package: URL) throws -> Bool {
+        let request = try JSONSerialization.data(withJSONObject: ["op": "adapt", "path": package.path])
+        let reply = try run("", String(decoding: request, as: UTF8.self))
+        if let error = reply.error { throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: error]) }
+        return reply.adapted ?? false
     }
 
     static func save(_ disk: Session) throws {

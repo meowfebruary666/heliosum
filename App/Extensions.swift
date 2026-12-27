@@ -24,12 +24,17 @@ struct ExtensionFile: Identifiable {
             throw CocoaError(.fileReadTooLarge)
         }
         let archive = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
-        let data = try Store.archive(Data(contentsOf: source))
+        var data = try Store.archive(Data(contentsOf: source))
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
         try data.write(to: archive, options: .completeFileProtection)
         defer { try? FileManager.default.removeItem(at: archive) }
+        let adapted = try Core.adapt(archive)
+        if adapted { data = try Data(contentsOf: archive) }
         let addon = try await WKWebExtension(resourceBaseURL: archive)
         var warnings = addon.errors.map(\.localizedDescription)
+        if adapted {
+            warnings.append("It expects to run in the background all the time. iOS starts it only when needed, so it may forget things.")
+        }
         if addon.requestedPermissions.contains(.nativeMessaging) {
             warnings.append("It asks for a companion app on a computer, which is not available on iPhone.")
         }

@@ -28,6 +28,7 @@ struct BrowserScreen: View {
     @State private var overview = false
     @State private var revision = 0
     @State private var candidate: ExtensionFile?
+    @State private var menu: BarMenu?
 
     private var theme: Theme { .of(look) }
 
@@ -35,18 +36,23 @@ struct BrowserScreen: View {
         ZStack(alignment: .bottom) {
             theme.page.ignoresSafeArea()
             if browser.preparing {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spinner().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let web = browser.web {
-                page(web).accessibilityHidden(overview)
+                page(web).accessibilityHidden(overview || menu != nil)
                 BottomBar(browser: browser, web: web, draft: $draft, editing: $editing, minimized: $minimized,
-                          panel: $panel) { showTabs() }
-                    .accessibilityHidden(overview)
+                          menu: $menu, content: menus)
+                    .accessibilityHidden(overview || menu != nil)
+                if let menu {
+                    MenuLayer(browser: browser, menu: menu, content: menus) { self.menu = nil }
+                        .transition(.scale(scale: 0.92, anchor: menu == .main ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
+                }
                 if overview {
                     TabOverview(browser: browser, shown: $overview)
                         .transition(.scale(scale: 1.08).combined(with: .opacity)).zIndex(1)
                 }
             }
         }
+        .animation(.snappy(duration: 0.18), value: menu)
         .tint(theme.accent)
         .preferredColorScheme(browser.tab.private ? .dark : nil)
         .overlay {
@@ -59,6 +65,7 @@ struct BrowserScreen: View {
         .onChange(of: browser.tab.id) {
             editing = false
             minimized = false
+            menu = nil
         }
         .onChange(of: browser.web?.isLoading) { _, loading in
             if loading == true { withAnimation(.snappy) { minimized = false } }
@@ -90,15 +97,16 @@ struct BrowserScreen: View {
                 Image(systemName: "arrow.down.to.line").font(.largeTitle).foregroundStyle(theme.accent)
                 Text(file.url.lastPathComponent).font(theme.font(.headline, .semibold))
                 ShareLink(item: file.url) {
-                    Label("Save or share", systemImage: "square.and.arrow.up").foregroundStyle(theme.onAccent)
-                }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: theme.radius))
-                Button("Discard", role: .destructive) { browser.download = nil }
-            }.padding().presentationDetents([.medium]).tint(theme.accent).onDisappear { file.remove() }
+                    Label("Save or share", systemImage: "square.and.arrow.up")
+                }.buttonStyle(ActionStyle())
+                Button("Discard") { browser.download = nil }.buttonStyle(ActionStyle(prominent: false, destructive: true))
+            }
+            .foregroundStyle(theme.text).padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.sheet.ignoresSafeArea())
+            .presentationDetents([.medium]).presentationCornerRadius(theme.kind == .glass ? nil : theme.kind == .helium ? 16 : 28)
+            .tint(theme.accent).onDisappear { file.remove() }
         }
-        .alert("Helium", isPresented: Binding(get: { browser.message != nil },
-                                              set: { if !$0 { browser.message = nil } })) {
-            Button("OK") { browser.message = nil }
-        } message: { Text(browser.message ?? "") }
+        .onChange(of: browser.message, initial: true) { report() }
         .environment(\.theme, theme)
     }
 
@@ -137,6 +145,16 @@ struct BrowserScreen: View {
         }
     }
 
+    private var menus: MenuContent {
+        MenuContent(browser: browser, show: { panel = $0 }, overview: showTabs)
+    }
+
+    private func report() {
+        guard let message = browser.message else { return }
+        browser.message = nil
+        Dialog(title: "Helium", message: message).show()
+    }
+
     private func showTabs() {
         editing = false
         browser.capture()
@@ -147,6 +165,7 @@ struct BrowserScreen: View {
     private func serve() {
         guard !browser.preparing, let request = launch.request else { return }
         launch.request = nil
+        menu = nil
         panel = nil
         overview = false
         switch request {

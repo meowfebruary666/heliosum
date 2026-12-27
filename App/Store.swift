@@ -40,11 +40,24 @@ enum Store: Equatable {
         }
     }
 
+    /// Edge sends downloads to an address without encryption. Ask the same server for an encrypted connection.
+    private final class Redirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            var request = request
+            if let url = request.url, url.scheme == "http", var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                parts.scheme = "https"
+                request.url = parts.url
+            }
+            completionHandler(request)
+        }
+    }
+
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: Redirects(), delegateQueue: nil)
     }()
 
     private func address() async throws -> URL {
@@ -116,7 +129,7 @@ struct StoreButton: View {
             }
         } label: {
             HStack(spacing: 8) {
-                if loading { ProgressView().tint(theme.onAccent) } else { Image(systemName: "puzzlepiece.extension.fill") }
+                if loading { Spinner(color: theme.onAccent) } else { Image(systemName: "puzzlepiece.extension.fill") }
                 Text(installed ? "Update in Helium" : "Add to Helium")
             }
             .font(theme.label(.subheadline)).foregroundStyle(theme.onAccent)
@@ -136,26 +149,20 @@ struct ExtensionReview: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Requested access") {
-                    Text("Add only extensions you trust. They can read and change the pages listed here in regular tabs.")
-                    ForEach(file.permissions, id: \.self) { Text(verbatim: $0).font(.footnote.monospaced()) }
-                }.listRowBackground(theme.row)
+        SheetScreen(title: file.name,
+                    leading: SheetAction(title: "Cancel", icon: "xmark") { done(.success(false)) },
+                    done: SheetAction(title: "Add", icon: "checkmark") { done(Result { try file.install() }.map { true }) }) {
+            ThemedList {
+                ThemedSection(title: "Requested access",
+                              footer: "Add only extensions you trust. They can read and change the pages listed here in regular tabs.") {
+                    ForEach(file.permissions, id: \.self) { Text(verbatim: $0).font(theme.label(.footnote)) }
+                }
                 if !file.warnings.isEmpty {
-                    Section("May not work fully on iPhone") {
+                    ThemedSection(title: "May not work fully on iPhone") {
                         ForEach(file.warnings, id: \.self) { Text(verbatim: $0).font(theme.font(.footnote)) }
-                    }.listRowBackground(theme.row)
+                    }
                 }
             }
-            .modifier(SheetStyle())
-            .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(.success(false)) } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { done(Result { try file.install() }.map { true }) }
-                }
-            }
-        }.tint(theme.accent)
+        }
     }
 }

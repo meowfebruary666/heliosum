@@ -69,20 +69,10 @@ extension Browser: WKWebExtensionWindow, WKWebExtensionControllerDelegate {
         ask(context, for: Array(Set(urls.compactMap(\.host)))) { completionHandler($0 ? urls : [], nil) }
     }
 
-    /// The screen on top, so that extension pages also open over Settings.
-    private var front: UIViewController? {
-        var top = web?.window?.rootViewController
-        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
-        return top
-    }
-
     private func ask(_ context: WKWebExtensionContext, for access: [String], answer: @escaping (Bool) -> Void) {
-        guard let front else { answer(false); return }
-        let alert = UIAlertController(title: "Allow \(context.webExtension.displayName ?? "this extension")?",
-                                      message: access.sorted().joined(separator: "\n"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Don’t Allow", style: .cancel) { _ in answer(false) })
-        alert.addAction(UIAlertAction(title: "Allow", style: .default) { _ in answer(true) })
-        front.present(alert, animated: true)
+        Dialog(title: "Allow \(context.webExtension.displayName ?? "this extension")?",
+               message: access.sorted().joined(separator: "\n"), confirm: "Allow", cancel: "Don’t Allow")
+            .show { answer($0 != nil) }
     }
 
     @discardableResult
@@ -92,7 +82,7 @@ extension Browser: WKWebExtensionWindow, WKWebExtensionControllerDelegate {
 
     /// Pages that belong to an extension need its own web view, so they open in a sheet.
     private func show(_ url: URL, of context: WKWebExtensionContext) -> Bool {
-        guard let configuration = context.webViewConfiguration, let front else { return false }
+        guard let configuration = context.webViewConfiguration, let front = Dialog.front else { return false }
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.load(URLRequest(url: url))
         let page = UIViewController()
@@ -102,6 +92,7 @@ extension Browser: WKWebExtensionWindow, WKWebExtensionControllerDelegate {
         page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak bar] _ in
             bar?.dismiss(animated: true)
         })
+        Theme.current.apply(to: bar)
         front.present(bar, animated: true)
         return true
     }

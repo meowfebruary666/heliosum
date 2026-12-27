@@ -23,11 +23,22 @@ jobs:
           name: Helium-iPhone-unsigned
           path: build/Helium-unsigned.ipa
           if-no-files-found: error
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        look: [light, dark]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install xcodegen
       - name: Test on iOS 27
-        run: bash scripts/check-ios.sh 27 test
+        run: bash scripts/check-ios.sh 27 ${{ matrix.look }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Screenshots
+          name: Screenshots-${{ matrix.look }}
           path: build/Screenshots
           if-no-files-found: ignore

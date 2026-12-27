@@ -1,4 +1,5 @@
 mod address;
+mod package;
 use address::{resolve, web_url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -68,6 +69,12 @@ enum Command {
     Toggle { name: String },
     ClosePrivate,
     ResetTabs,
+}
+/// Work on files, apart from the browser's state.
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum Task {
+    Adapt { path: String },
 }
 
 fn remember(list: &mut Vec<Page>, page: Page) {
@@ -178,6 +185,9 @@ impl Browser {
 }
 
 fn dispatch(state: &str, request: &str) -> Result<Value, &'static str> {
+    if let Ok(Task::Adapt { path }) = serde_json::from_str(request) {
+        return Ok(json!({"adapted": package::adapt(&path)?}));
+    }
     let mut b: Browser = if state.is_empty() {
         Browser::default()
     } else {

@@ -11,26 +11,17 @@ struct BrowserPanel: View {
     @AppStorage(PageFont.storage) private var pageFont = true
     @State private var query = ""
     @State private var changed = false
-    @State private var confirmClear = false
     @State private var importing = false
     @State private var candidate: ExtensionFile?
-    @State private var importError: String?
     @State private var removed = Set<URL>()
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch panel {
-                case .history, .bookmarks: library
-                case .settings: settings
-                }
+        SheetScreen(title: panel.rawValue, done: SheetAction(title: "Done", icon: "checkmark") { dismiss() }) {
+            switch panel {
+            case .history, .bookmarks: library
+            case .settings: settings
             }
-            .navigationTitle(panel.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-            .toolbarBackground(theme.sheet, for: .navigationBar)
         }
-        .tint(theme.accent)
         .onDisappear { if changed { reload() } }
     }
 
@@ -39,7 +30,8 @@ struct BrowserPanel: View {
         let matches = pages.filter {
             query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || $0.url.localizedCaseInsensitiveContains(query)
         }
-        return List {
+        let prompt = panel == .history ? "Search history" : "Search bookmarks"
+        let list = List {
             ForEach(matches) { page in
                 Button {
                     browser.go(page.url)
@@ -47,22 +39,35 @@ struct BrowserPanel: View {
                 } label: {
                     PageRow(icon: browser.icon(page.url), title: page.label, url: page.url)
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(Color.clear).listRowSeparatorTint(theme.outline)
+                .listRowSeparator(theme.kind == .material || theme.kind == .nothing ? .hidden : .automatic)
                 .swipeActions {
                     if panel == .bookmarks {
-                        Button("Remove", role: .destructive) { browser.send(["op":"remove","url":page.url]) }
+                        Button("Remove", role: .destructive) { browser.send(["op":"remove","url":page.url]) }.tint(theme.error)
                     }
                 }
             }
             if panel == .history && !pages.isEmpty {
-                Button("Clear History", role: .destructive) { browser.send(["op":"clearHistory"]) }
-                    .foregroundStyle(theme.error).listRowBackground(Color.clear)
+                RowButton(title: "Clear History", icon: "trash", destructive: true) { browser.send(["op":"clearHistory"]) }
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain).modifier(SheetStyle())
-        .searchable(text: $query, prompt: panel == .history ? "Search history" : "Search bookmarks")
         .overlay {
-            if matches.isEmpty { ContentUnavailableView("No items", systemImage: "tray") }
+            if matches.isEmpty {
+                EmptyNote(title: query.isEmpty ? (panel == .history ? "No history" : "No bookmarks") : "No results",
+                          icon: query.isEmpty ? (panel == .history ? "clock" : "star") : "magnifyingglass")
+            }
+        }
+        return Group {
+            if theme.kind == .glass {
+                list.searchable(text: $query, prompt: prompt)
+            } else {
+                VStack(spacing: 0) {
+                    SearchBox(prompt: prompt, text: $query)
+                    list
+                }
+            }
         }
     }
 
@@ -81,79 +86,54 @@ struct BrowserPanel: View {
     private static let packages = [.zip] + ["crx", "xpi"].compactMap { UTType(filenameExtension: $0) }
 
     private var settings: some View {
-        Form {
-            Section {
+        ThemedList {
+            ThemedSection(title: "Theme",
+                          footer: "The Helium theme keeps each website’s own font. Code and icons always do.") {
                 HStack(spacing: 10) {
                     ForEach(Theme.Kind.allCases) { kind in
                         Button { look = kind } label: { ThemePreview(theme: .of(kind), selected: look == kind) }
                             .buttonStyle(PressStyle()).accessibilityLabel(kind.name)
                             .accessibilityAddTraits(look == kind ? .isSelected : [])
                     }
-                }.padding(.vertical, 6)
+                }.padding(.vertical, 6).sensoryFeedback(.selection, trigger: look)
                 Toggle("Use theme font on websites", isOn: $pageFont)
-            } header: {
-                Text("Theme")
-            } footer: {
-                Text("The Helium theme keeps each website’s own font. Code and icons always do.")
             }
-            .listRowBackground(theme.row).sensoryFeedback(.selection, trigger: look)
-            Section("Search engine") {
-                Picker("Used in the address bar", selection: Binding(get: { browser.session.engine }, set: { name in
-                    browser.send(["op":"engine","name":name])
-                })) {
-                    ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { Text($0) }
+            ThemedSection(title: "Search engine") {
+                ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { name in
+                    ChoiceRow(title: name, selected: browser.session.engine == name) {
+                        browser.send(["op":"engine","name":name])
+                    }
                 }
-            }.listRowBackground(theme.row)
-            Section("Privacy and security") {
+            }
+            ThemedSection(title: "Privacy and security") {
                 Toggle("Block common trackers", isOn: option("blocker", \.blocker))
-            }.listRowBackground(theme.row)
-            Section {
+            }
+            ThemedSection(title: "Extensions") {
                 if #available(iOS 18.6, *) {
                     Toggle("uBlock Origin Lite", isOn: option("ublock", \.ublock))
                 }
                 Toggle("Reading Focus", isOn: option("focus", \.focus))
                 Toggle("High Contrast", isOn: option("contrast", \.contrast))
-                ForEach(browser.addons.names.keys.sorted(by: { $0.path < $1.path }), id: \.self) { url in
-                    if !removed.contains(url) {
-                        HStack {
-                            Text(browser.addons.names[url] ?? url.lastPathComponent)
-                            Spacer()
-                            if let context = browser.addons.contexts[url.deletingPathExtension().lastPathComponent],
-                               context.optionsPageURL != nil {
-                                Button("Options") { browser.showOptions(of: context) }.buttonStyle(.borderless)
-                            }
-                            Button("Remove", role: .destructive) {
-                                do {
-                                    try FileManager.default.removeItem(at: url)
-                                    removed.insert(url)
-                                    changed = true
-                                } catch { importError = error.localizedDescription }
-                            }.buttonStyle(.borderless)
-                        }
-                    }
-                }
+                ForEach(imports, id: \.self) { url in imported(url) }
+            }
+            ThemedSection(title: "Add extensions",
+                          footer: "Open an extension’s page in a store, then tap Add to Helium. Extensions run in regular tabs only, and some need features iPhone does not have. Changes reload tabs and discard form edits.") {
                 ForEach(Self.stores, id: \.name) { store in
-                    Button(store.name, systemImage: "bag") {
+                    RowButton(title: store.name, icon: "bag") {
                         browser.newTab(false, request: URLRequest(url: store.url))
                         dismiss()
                     }
                 }
-                Button("Import from Files", systemImage: "square.and.arrow.down") { importing = true }
-            } header: {
-                Text("Extensions")
-            } footer: {
-                Text("Open an extension’s page in a store, then tap Add to Helium. Extensions run in regular tabs only, and some need features iPhone does not have. Changes reload tabs and discard form edits.")
-            }.listRowBackground(theme.row)
-            Section {
-                Button("Delete Browsing Data", role: .destructive) { confirmClear = true }.foregroundStyle(theme.error)
-            } footer: { Text("Closes tabs and removes history, cookies and site data. Bookmarks are kept.") }
-                .listRowBackground(theme.row)
+                RowButton(title: "Import from Files", icon: "square.and.arrow.down") { importing = true }
+            }
+            ThemedSection(footer: "Closes tabs and removes history, cookies and site data. Bookmarks are kept.") {
+                RowButton(title: "Delete Browsing Data", icon: "trash", destructive: true, action: askToClear)
+            }
         }
-        .modifier(SheetStyle())
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.packages) { result in
             Task {
                 do { candidate = try await ExtensionFile.review(result.get()) }
-                catch { importError = error.localizedDescription }
+                catch { Self.report(error) }
             }
         }
         .sheet(item: $candidate) { item in
@@ -164,21 +144,48 @@ struct BrowserPanel: View {
                     changed = true
                     dismiss()
                 case .success(false): break
-                case .failure(let error): importError = error.localizedDescription
+                case .failure(let error): Self.report(error)
                 }
             }
         }
-        .alert("Extension error", isPresented: Binding(get: { importError != nil },
-            set: { if !$0 { importError = nil } })) { Button("OK") {} } message: { Text(importError ?? "") }
-        .confirmationDialog("Close all tabs and delete browsing data?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Delete Data", role: .destructive) {
-                let refresh = changed
-                changed = false
-                dismiss()
-                Task {
-                    await browser.clearData()
-                    if refresh { reload() }
-                }
+    }
+
+    private var imports: [URL] {
+        browser.addons.names.keys.filter { !removed.contains($0) }.sorted { $0.path < $1.path }
+    }
+
+    private func imported(_ url: URL) -> some View {
+        HStack(spacing: 4) {
+            Text(browser.addons.names[url] ?? url.lastPathComponent)
+            Spacer(minLength: 8)
+            if let context = browser.addons.contexts[url.deletingPathExtension().lastPathComponent],
+               context.optionsPageURL != nil {
+                Button("Options") { browser.showOptions(of: context) }.buttonStyle(ActionStyle(prominent: false))
+            }
+            Button("Remove") {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                    removed.insert(url)
+                    changed = true
+                } catch { Self.report(error) }
+            }.buttonStyle(ActionStyle(prominent: false, destructive: true))
+        }
+    }
+
+    private static func report(_ error: Error) {
+        Dialog(title: "Extension error", message: error.localizedDescription).show()
+    }
+
+    private func askToClear() {
+        Dialog(title: "Delete browsing data?", message: "This closes all tabs and removes history, cookies and site data.",
+               confirm: "Delete", cancel: "Cancel", destructive: true).show { answer in
+            guard answer != nil else { return }
+            let refresh = changed
+            changed = false
+            dismiss()
+            Task {
+                await browser.clearData()
+                if refresh { reload() }
             }
         }
     }
@@ -223,10 +230,14 @@ private struct PageRow: View {
     let title: String
     let url: String
     @Environment(\.theme) private var theme
+    private var badge: CGFloat { theme.kind == .helium || theme.kind == .glass ? 20 : 40 }
 
     var body: some View {
         HStack(spacing: 12) {
             SiteIcon(image: icon, url: url, size: 20)
+                .frame(width: badge, height: badge)
+                .background(theme.kind == .helium || theme.kind == .glass ? .clear : theme.tile,
+                            in: RoundedRectangle(cornerRadius: theme.kind == .nothing ? 20 : 12))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(theme.font(.subheadline)).foregroundStyle(theme.text).lineLimit(1)
                 if let host = Address(url)?.host {

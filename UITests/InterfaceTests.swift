@@ -70,22 +70,48 @@ final class InterfaceTests: XCTestCase {
         continueAfterFailure = true
         for theme in ["glass", "helium", "nothing", "material"] {
             launch(theme, appearance)
-            for item in ["Bookmarks", "History", "Settings"] {
+            let suffix = appearance == .dark ? "dark" : "light"
+            app.buttons["Menu"].tap()
+            XCTAssertTrue(app.buttons["New Incognito Tab"].waitForExistence(timeout: 5))
+            capture("\(theme)-menu-\(suffix)")
+            app.buttons["History"].tap()
+            XCTAssertTrue(app.buttons["sheet-done"].waitForExistence(timeout: 5))
+            capture("\(theme)-history-\(suffix)")
+            app.buttons["sheet-done"].tap()
+            XCTAssertTrue(app.buttons["sheet-done"].waitForNonExistence(timeout: 5))
+            for item in ["Bookmarks", "Settings"] {
                 menu(item)
-                let opened = app.navigationBars[item].waitForExistence(timeout: 5)
+                let opened = app.buttons["sheet-done"].waitForExistence(timeout: 5) && app.staticTexts[item].exists
                 XCTAssertTrue(opened, "\(item) did not open in \(theme)")
                 if item == "Settings" || !opened {
-                    capture("\(theme)-\(opened ? "" : "failed-")\(item.lowercased())-\(appearance == .dark ? "dark" : "light")")
+                    capture("\(theme)-\(opened ? "" : "failed-")\(item.lowercased())-\(suffix)")
                 }
                 if opened {
-                    app.navigationBars[item].buttons["Done"].tap()
-                    XCTAssertTrue(app.navigationBars[item].waitForNonExistence(timeout: 5))
+                    if item == "Settings" { askToClear(theme, suffix) }
+                    app.buttons["sheet-done"].tap()
+                    XCTAssertTrue(app.buttons["sheet-done"].waitForNonExistence(timeout: 5))
                 } else {
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.4)).tap()
                 }
             }
             app.terminate()
         }
+    }
+
+    /// Flips a switch and opens a dialog at the end of Settings, without deleting anything.
+    private func askToClear(_ theme: String, _ suffix: String) {
+        let toggle = app.switches["Reading Focus"]
+        let delete = app.buttons["Delete Browsing Data"]
+        for _ in 0..<4 where !(delete.exists && delete.isHittable) { app.swipeUp() }
+        capture("\(theme)-settings2-\(suffix)")
+        delete.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "No dialog in \(theme)")
+        capture("\(theme)-dialog-\(suffix)")
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        for _ in 0..<3 where !(toggle.exists && toggle.isHittable) { app.swipeDown() }
+        XCTAssertTrue(toggle.exists, "No switch in \(theme)")
     }
 
     /// Adds an extension from its store page and finds it in Settings.
@@ -97,7 +123,7 @@ final class InterfaceTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         capture("store-page")
         add.tap()
-        let confirm = app.navigationBars.buttons["Add"]
+        let confirm = app.buttons["sheet-done"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 60))
         capture("store-review")
         confirm.tap()
@@ -173,6 +199,14 @@ final class InterfaceTests: XCTestCase {
             app.buttons["address"].swipeRight()
             XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 30))
             capture("\(theme)-page-\(suffix)")
+            app.buttons["page-menu"].tap()
+            XCTAssertTrue(app.buttons["Find in Page"].waitForExistence(timeout: 5))
+            capture("\(theme)-pagemenu-\(suffix)")
+            app.buttons["Show Reader"].tap()
+            XCTAssertTrue(app.buttons["sheet-done"].waitForExistence(timeout: 10))
+            capture("\(theme)-reader-\(suffix)")
+            app.buttons["sheet-done"].tap()
+            XCTAssertTrue(app.buttons["sheet-done"].waitForNonExistence(timeout: 5))
             app.buttons["address"].swipeUp()
             XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
             capture("\(theme)-tabs-\(suffix)")

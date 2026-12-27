@@ -242,13 +242,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
                         cancel: Bool, initial: String? = nil, result: @escaping (String?) -> Void) {
         guard view === web, let host = view.window?.rootViewController,
               host.presentedViewController == nil else { result(nil); return }
-        let alert = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
-        if let initial { alert.addTextField { $0.text = initial } }
-        if cancel { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in result(nil) }) }
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak alert] _ in
-            result(alert?.textFields?.first?.text ?? "")
-        })
-        host.present(alert, animated: true)
+        Dialog(title: frame.securityOrigin.host, message: message, field: initial, cancel: cancel ? "Cancel" : nil)
+            .show(from: host, answer: result)
     }
 
     func webView(_ view: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

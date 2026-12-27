@@ -46,6 +46,25 @@ struct Theme: Equatable {
 
     static let storage = "theme"
 
+    /// The chosen theme, for code outside of views.
+    static var current: Theme {
+        .of(UserDefaults.standard.string(forKey: storage).flatMap(Kind.init) ?? .helium)
+    }
+
+    /// Gives a system navigation bar the theme's colors and font.
+    @MainActor func apply(to bar: UINavigationController) {
+        guard kind != .glass else { return }
+        let look = UINavigationBarAppearance()
+        look.configureWithOpaqueBackground()
+        look.backgroundColor = UIColor(sheet)
+        look.shadowColor = UIColor(outline)
+        let font = family.flatMap { UIFont(name: "\($0)-SemiBold", size: 17) } ?? .systemFont(ofSize: 17, weight: .semibold)
+        look.titleTextAttributes = [.font: font, .foregroundColor: UIColor(text)]
+        bar.navigationBar.standardAppearance = look
+        bar.navigationBar.scrollEdgeAppearance = look
+        bar.navigationBar.tintColor = UIColor(accent)
+    }
+
     static func of(_ kind: Kind) -> Theme {
         switch kind {
         case .helium: helium

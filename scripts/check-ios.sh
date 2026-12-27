@@ -7,12 +7,13 @@ if (( ${sdk%%.*} < major )); then
     echo "Select Xcode with iOS $major SDK or newer." >&2
     exit 1
 fi
+# all, build (the app only), test (both appearances), light or dark (one of them)
 phase=${2:-all}
 args=(-project Helium.xcodeproj -scheme Helium -derivedDataPath "$PWD/build/DerivedData")
-if [[ "$phase" != test ]]; then
-    rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+xcodegen generate
+if [[ "$phase" == all || "$phase" == build ]]; then
     cargo test --locked
-    xcodegen generate
     xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
     app=build/DerivedData/Build/Products/Release-iphoneos/Helium.app
     test -x "$app/Helium"
@@ -51,7 +52,11 @@ run() {
     xcodebuild "$@" "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" ONLY_ACTIVE_ARCH=YES || status=$?
     xcrun xcresulttool export attachments --path "$bundle" --output-path "build/Screenshots/$look" || true
 }
-run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark -skip-testing:HeliumUITests/InterfaceTests/testSheetsDark
-run dark build/Dark.xcresult test-without-building -only-testing:HeliumUITests/InterfaceTests/testDark -only-testing:HeliumUITests/InterfaceTests/testSheetsDark
+if [[ "$phase" != dark ]]; then
+    run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark -skip-testing:HeliumUITests/InterfaceTests/testSheetsDark
+fi
+if [[ "$phase" != light ]]; then
+    run dark build/Dark.xcresult test -only-testing:HeliumUITests/InterfaceTests/testDark -only-testing:HeliumUITests/InterfaceTests/testSheetsDark
+fi
 if [[ "$previous" == light || "$previous" == dark ]]; then xcrun simctl ui "$device" appearance "$previous"; fi
 exit "$status"

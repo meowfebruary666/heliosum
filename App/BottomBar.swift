@@ -9,8 +9,8 @@ struct BottomBar: View {
     @Binding var draft: String
     @Binding var editing: Bool
     @Binding var minimized: Bool
-    @Binding var panel: Panel?
-    let overview: () -> Void
+    @Binding var menu: BarMenu?
+    let content: MenuContent
     @Environment(\.theme) private var theme
     @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGFloat = 0
 
@@ -21,7 +21,7 @@ struct BottomBar: View {
             HStack(spacing: theme.docked ? 2 : 8) {
                 if !small && !editing { navigation }
                 address
-                if !small && !editing { menu }
+                if !small && !editing { menuButton }
                 if editing {
                     Button("Cancel", systemImage: "xmark") { editing = false }.buttonStyle(IconStyle(icon: BarIcon()))
                 }
@@ -63,44 +63,16 @@ struct BottomBar: View {
         .modifier(FloatingSurface())
     }
 
-    private var menu: some View {
-        Menu {
-            Section {
-                Button("New Tab", systemImage: "plus.square") { open(incognito: false) }
-                Button("New Incognito Tab", systemImage: "sunglasses") { open(incognito: true) }
-                Button("All Tabs", systemImage: "square.on.square", action: overview)
+    @ViewBuilder private var menuButton: some View {
+        if theme.kind == .glass {
+            Menu { SystemMenuItems(groups: content.groups(.main)) } label: {
+                Label("Menu", systemImage: "ellipsis").modifier(BarIcon())
             }
-            if let url = browser.url {
-                Section {
-                    ShareLink(item: url)
-                    if !browser.tab.private { bookmark }
-                }
-            }
-            Section {
-                Button("Bookmarks", systemImage: "book") { panel = .bookmarks }
-                Button("History", systemImage: "clock.arrow.circlepath") { panel = .history }
-            }
-            if browser.privateCount > 0 {
-                Button("Close Incognito Tabs", systemImage: "xmark") { browser.change(["op": "closePrivate"]) }
-            }
-            Section {
-                Button("Settings", systemImage: "gearshape") { panel = .settings }
-            }
-        } label: { Label("Menu", systemImage: "ellipsis").modifier(BarIcon()) }
-        // Keep the order above when the menu opens upwards.
-        .menuOrder(.fixed)
-    }
-
-    private var bookmark: some View {
-        let saved = browser.session.bookmarks.contains { $0.url == browser.tab.url }
-        return Button(saved ? "Remove Bookmark" : "Add Bookmark", systemImage: saved ? "star.fill" : "star") {
-            if saved { browser.send(["op": "remove", "url": browser.tab.url]) } else { browser.send(["op": "bookmark"]) }
-        }.disabled(browser.tab.url.isEmpty)
-    }
-
-    private func open(incognito: Bool) {
-        browser.capture()
-        browser.newTab(incognito)
+            // Keep the order when the menu opens upwards.
+            .menuOrder(.fixed)
+        } else {
+            Button("Menu", systemImage: "ellipsis") { menu = .main }.buttonStyle(IconStyle(icon: BarIcon()))
+        }
     }
 
     // MARK: Address
@@ -132,7 +104,7 @@ struct BottomBar: View {
     private var resting: some View {
         HStack(spacing: 0) {
             if let url = browser.url {
-                PageMenu(browser: browser, web: web, url: url, panel: $panel)
+                PageMenu(browser: browser, web: web, url: url, menu: $menu, content: content)
             } else {
                 Image(systemName: browser.tab.private ? "sunglasses" : "magnifyingglass").modifier(FieldIcon())
                     .accessibilityHidden(true)
@@ -155,7 +127,7 @@ struct BottomBar: View {
             }
             .accessibilityLabel("Address").accessibilityValue(browser.url?.host ?? "Search or type URL")
             .accessibilityHint("Swipe sideways to change tabs or up to see all tabs")
-            .accessibilityAction(named: "All Tabs", overview)
+            .accessibilityAction(named: "All Tabs", content.overview)
             .accessibilityAction(named: "Next Tab") { browser.step(1) }
             .accessibilityAction(named: "Previous Tab") { browser.step(-1) }
             .accessibilityIdentifier("address")
@@ -185,7 +157,7 @@ struct BottomBar: View {
             .onEnded { value in
                 let end = value.predictedEndTranslation
                 if abs(end.height) > abs(end.width) {
-                    if end.height < -60 { overview() }
+                    if end.height < -60 { content.overview() }
                 } else if abs(end.width) > 110 {
                     browser.step(end.width < 0 ? 1 : -1)
                 }
@@ -214,52 +186,42 @@ private struct PageMenu: View {
     @ObservedObject var browser: Browser
     let web: BrowserTab
     let url: URL
-    @Binding var panel: Panel?
+    @Binding var menu: BarMenu?
+    let content: MenuContent
     @Environment(\.theme) private var theme
 
     var body: some View {
         let secure = url.scheme == "https" && web.hasOnlySecureContent
-        Menu {
-            Section(url.host ?? "") {
-                Label(secure ? "Connection is secure" : "Connection is not secure",
-                      systemImage: secure ? "lock" : "exclamationmark.triangle")
-            }
-            ControlGroup {
-                Button("Zoom Out", systemImage: "minus") { browser.zoom(web.pageZoom - 0.1) }
-                Button("\(Int((web.pageZoom * 100).rounded()))%") { browser.zoom(1) }.accessibilityLabel("Reset Zoom")
-                Button("Zoom In", systemImage: "plus") { browser.zoom(web.pageZoom + 0.1) }
-            }.controlGroupStyle(.compactMenu).menuActionDismissBehavior(.disabled)
-            Section {
-                Button("Show Reader", systemImage: "doc.plaintext") { Task { await browser.readArticle() } }
-                Button("Find in Page", systemImage: "doc.text.magnifyingglass") {
-                    web.findInteraction?.presentFindNavigator(showingReplace: false)
-                }
-                Button(web.desktop ? "Request Mobile Site" : "Request Desktop Site",
-                       systemImage: web.desktop ? "iphone" : "desktopcomputer") {
-                    web.desktop.toggle()
-                    web.reload()
-                }
-            }
-            if !browser.tab.private {
-                Section {
-                    ForEach(browser.addons.contexts.keys.sorted(), id: \.self) { key in
-                        if let context = browser.addons.contexts[key], context.action(for: web) != nil {
-                            Button(context.webExtension.displayName ?? key) { context.performAction(for: web) }
-                        }
+        Group {
+            if theme.kind == .glass {
+                Menu {
+                    Section(url.host ?? "") {
+                        Label(secure ? "Connection is secure" : "Connection is not secure",
+                              systemImage: secure ? "lock" : "exclamationmark.triangle")
                     }
-                    Button("Manage Extensions", systemImage: "puzzlepiece.extension") { panel = .settings }
-                }
-            }
-        } label: {
-            if url.scheme == "http" {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(theme.error).modifier(FieldIcon())
+                    ControlGroup {
+                        Button("Zoom Out", systemImage: "minus") { browser.zoom(web.pageZoom - 0.1) }
+                        Button("\(Int((web.pageZoom * 100).rounded()))%") { browser.zoom(1) }.accessibilityLabel("Reset Zoom")
+                        Button("Zoom In", systemImage: "plus") { browser.zoom(web.pageZoom + 0.1) }
+                    }.controlGroupStyle(.compactMenu).menuActionDismissBehavior(.disabled)
+                    SystemMenuItems(groups: content.groups(.page))
+                } label: { icon }
+                .menuOrder(.fixed)
             } else {
-                TuneMark().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    .frame(width: 16, height: 16).modifier(FieldIcon())
+                Button { menu = .page } label: { icon }
             }
         }
-        .menuOrder(.fixed)
         .accessibilityLabel(secure ? "Page menu, connection secure" : "Page menu, connection not secure")
+        .accessibilityIdentifier("page-menu")
+    }
+
+    @ViewBuilder private var icon: some View {
+        if url.scheme == "http" {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(theme.error).modifier(FieldIcon())
+        } else {
+            TuneMark().stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .frame(width: 16, height: 16).modifier(FieldIcon())
+        }
     }
 }
 

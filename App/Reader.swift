@@ -34,20 +34,17 @@ struct Reader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     var body: some View {
-        NavigationStack {
+        SheetScreen(title: article.id.host ?? "Reader", done: SheetAction(title: "Done", icon: "checkmark") { dismiss() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(article.title).font(.largeTitle.bold())
-                    Text(article.text).font(.system(.body, design: .serif)).lineSpacing(6)
-                }.foregroundStyle(theme.text).padding(24).textSelection(.enabled)
-            }
-            .background(theme.page)
-            .navigationTitle(article.id.host ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { ShareLink(item: article.id) }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }.tint(theme.accent)
+                    Text(article.title).font(theme.family == nil ? .largeTitle.bold() : theme.font(.title, .semibold))
+                    Text(article.text).font(theme.family == nil ? .system(.body, design: .serif) : theme.font(.body)).lineSpacing(6)
+                    ShareLink(item: article.id) { Label("Share", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(ActionStyle(prominent: false))
+                }
+                .foregroundStyle(theme.text).padding(24).textSelection(.enabled)
+                .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+            }.background(theme.sheet)
+        }
     }
 }

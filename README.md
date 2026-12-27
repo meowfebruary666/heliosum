@@ -22,6 +22,8 @@ Choose a theme in Settings:
 
 Liquid Glass, Nothing and Material 3 also show websites in their font, except code and icons. Settings can turn that off.
 
+Each theme draws its own switches, lists, menus, dialogs and sheet headers. Liquid Glass uses the system’s. Menus that open when something is held, the share sheet, the keyboard and the file picker always look like iOS.
+
 Site icons are requested from the site you visit, without cookies. They are removed with your history, and icons from incognito tabs are never stored.
 
 ## Build

@@ -25,7 +25,7 @@ struct TabOverview: View {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                search
+                SearchBox(prompt: "Search tabs", text: $query)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
                     ForEach(tabs) { tab in
                         TabCard(tab: tab, icon: browser.icon(tab.url), preview: browser.previews[tab.id],
@@ -42,10 +42,10 @@ struct TabOverview: View {
         .overlay {
             if tabs.isEmpty {
                 if query.isEmpty {
-                    ContentUnavailableView("No Incognito Tabs", systemImage: "sunglasses",
-                                           description: Text("Pages opened here are not saved to history."))
+                    EmptyNote(title: "No Incognito Tabs", icon: "sunglasses",
+                              detail: "Pages opened here are not saved to history.")
                 } else {
-                    ContentUnavailableView.search(text: query)
+                    EmptyNote(title: "No results", icon: "magnifyingglass")
                 }
             }
         }
@@ -57,21 +57,6 @@ struct TabOverview: View {
         .accessibilityAction(.escape) { hide() }
     }
 
-    private var search: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(theme.secondary)
-            TextField("Search tabs", text: $query).font(theme.font(.body)).foregroundStyle(theme.text)
-                .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
-            if !query.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly)
-                    .foregroundStyle(theme.secondary)
-            }
-        }
-        .padding(.horizontal, 14).frame(height: 40)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: min(theme.radius, 20)))
-        .padding(.horizontal, 16).padding(.vertical, 12)
-    }
-
     private var controls: some View {
         SurfaceGroup {
             HStack(spacing: 8) {
@@ -80,11 +65,9 @@ struct TabOverview: View {
                     hide()
                 }.buttonStyle(IconStyle(icon: BarIcon()))
                 Spacer(minLength: 0)
-                Picker("Tabs", selection: $incognito.animation(.snappy)) {
-                    Text("Incognito").tag(true)
-                    let count = browser.session.tabs.count - browser.privateCount
-                    Text("\(count) Tab\(count == 1 ? "" : "s")").tag(false)
-                }.pickerStyle(.segmented).frame(maxWidth: 220)
+                let count = browser.session.tabs.count - browser.privateCount
+                Segments(options: [("Incognito", true), ("\(count) Tab\(count == 1 ? "" : "s")", false)],
+                         selection: $incognito.animation(.snappy)).frame(maxWidth: 230)
                 Spacer(minLength: 0)
                 Button("Done", systemImage: "checkmark", action: hide).buttonStyle(IconStyle(icon: BarIcon()))
             }
