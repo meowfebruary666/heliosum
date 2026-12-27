@@ -37,8 +37,21 @@ for key,group in json.load(sys.stdin)["devices"].items():
         devices.extend((v,d["udid"]) for d in group if d["name"].startswith("iPhone"))
 if not devices: sys.exit(f"Install an iOS {major} iPhone simulator.")
 print(max(devices)[1])' "$major")
-rm -rf build/Tests.xcresult build/Screenshots
+rm -rf build/Tests.xcresult build/Dark.xcresult build/Screenshots
+mkdir -p build/Screenshots
+xcrun simctl bootstatus "$device" -b
+previous=$(xcrun simctl ui "$device" appearance)
 status=0
-xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath build/Tests.xcresult ONLY_ACTIVE_ARCH=YES || status=$?
-xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/Screenshots || true
+# run <light|dark> <result bundle> <xcodebuild arguments>
+run() {
+    local look=$1 bundle=$2
+    shift 2
+    xcrun simctl ui "$device" appearance "$look"
+    echo "Simulator appearance: $(xcrun simctl ui "$device" appearance)"
+    xcodebuild "$@" "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" ONLY_ACTIVE_ARCH=YES || status=$?
+    xcrun xcresulttool export attachments --path "$bundle" --output-path "build/Screenshots/$look" || true
+}
+run light build/Tests.xcresult test -skip-testing:HeliumUITests/InterfaceTests/testDark
+run dark build/Dark.xcresult test-without-building -only-testing:HeliumUITests/InterfaceTests/testDark
+if [[ "$previous" == light || "$previous" == dark ]]; then xcrun simctl ui "$device" appearance "$previous"; fi
 exit "$status"

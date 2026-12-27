@@ -8,10 +8,6 @@ final class InterfaceTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    override func tearDown() {
-        XCUIDevice.shared.appearance = .light
-    }
-
     private func capture(_ name: String) {
         Thread.sleep(forTimeInterval: 1)
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -20,14 +16,16 @@ final class InterfaceTests: XCTestCase {
         add(shot)
     }
 
-    /// The simulator can ignore an appearance set while it is still starting, so check the frame's color.
+    /// Checks the color of the window frame. scripts/check-ios.sh sets the appearance before each run;
+    /// setting it here only helps when a test is started from Xcode.
     private func waitForAppearance(_ appearance: XCUIDevice.Appearance) {
         for _ in 0..<10 {
             if isDark(XCUIScreen.main.screenshot().image) == (appearance == .dark) { return }
             XCUIDevice.shared.appearance = appearance
             Thread.sleep(forTimeInterval: 1)
         }
-        XCTFail("The interface did not follow the system appearance")
+        capture("wrong-appearance")
+        XCTFail("The interface did not follow the system appearance (\(XCUIDevice.shared.appearance.rawValue))")
     }
 
     /// Reads the strip along the left edge below the status bar, which shows only the window frame.
@@ -53,7 +51,6 @@ final class InterfaceTests: XCTestCase {
 
     private func walk(_ appearance: XCUIDevice.Appearance) {
         let suffix = appearance == .dark ? "dark" : "light"
-        XCUIDevice.shared.appearance = appearance
         app.launch()
         XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
         waitForAppearance(appearance)
