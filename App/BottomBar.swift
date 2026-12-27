@@ -35,16 +35,17 @@ struct BottomBar: View {
         let pill = min(label * 0.88 + 40, 280)
         SurfaceGroup {
             HStack(spacing: 0) {
-                navigation.modifier(Tucked(amount: hidden, width: left, gap: gap, edge: .trailing))
+                navigation.modifier(Pod(amount: hidden, width: left, gap: gap, edge: .trailing))
                 address.frame(width: room > 0 ? max(mix(full, pill, shrink), 0) : nil)
                 ZStack {
                     if editing {
-                        Button("Cancel", systemImage: "xmark") { editing = false }.buttonStyle(IconStyle(icon: BarIcon()))
+                        Button("Cancel", systemImage: "xmark") { editing = false }
+                            .buttonStyle(IconStyle(icon: BarIcon(surface: false)))
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     } else {
                         menuButton.transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
-                }.modifier(Tucked(amount: shrink, width: button, gap: gap, edge: .leading))
+                }.modifier(Pod(amount: shrink, width: button, gap: gap, edge: .leading, strong: !editing))
             }
             .buttonStyle(PressStyle())
             .frame(height: height)
@@ -95,18 +96,17 @@ struct BottomBar: View {
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
         }
-        .modifier(FloatingSurface())
     }
 
     @ViewBuilder private var menuButton: some View {
         if theme.kind == .glass {
             Menu { SystemMenuItems(groups: content.groups(.main)) } label: {
-                Label("Menu", systemImage: "ellipsis").modifier(BarIcon())
+                Label("Menu", systemImage: "ellipsis").modifier(BarIcon(surface: false))
             }
             // Keep the order when the menu opens upwards.
             .menuOrder(.fixed)
         } else {
-            Button("Menu", systemImage: "ellipsis") { menu = .main }.buttonStyle(IconStyle(icon: BarIcon(strong: true)))
+            Button("Menu", systemImage: "ellipsis") { menu = .main }.buttonStyle(IconStyle(icon: BarIcon(surface: false, strong: true)))
         }
     }
 
@@ -203,7 +203,7 @@ struct BottomBar: View {
             } else {
                 Text("Search or type URL").foregroundStyle(theme.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.font(theme.label(.subheadline)).lineLimit(1)
+        }.font(theme.label(.subheadline)).lineLimit(1).minimumScaleFactor(0.8)
     }
 
     private func edit() {
@@ -257,7 +257,40 @@ struct BottomBar: View {
     }
 }
 
-/// Folds a button into the address: it gets narrower, smaller and fainter, and gives its space away.
+/// A round button next to the address, on its own surface when the bar floats. It shrinks and slips behind the address.
+///
+/// Liquid Glass draws what is on it in a layer of its own that ignores fading and scaling from outside. So the icon
+/// fades on the glass, and the glass itself gets smaller until the address covers it.
+private struct Pod: ViewModifier {
+    let amount: CGFloat
+    let width: CGFloat
+    let gap: CGFloat
+    /// The side that faces the address.
+    let edge: HorizontalEdge
+    var strong = false
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        let left = edge == .trailing
+        let size = 1 - 0.55 * min(max(amount, 0), 1)
+        let fade = 1 - min(max(amount, 0) * 1.6, 1)
+        Group {
+            if theme.docked {
+                content.scaleEffect(size).frame(width: width * size, height: theme.control * size)
+            } else {
+                content.scaleEffect(size).opacity(fade).frame(width: width * size, height: theme.control * size)
+                    .modifier(Surface(radius: theme.control / 2, strong: strong && theme.kind == .material))
+            }
+        }
+        .opacity(theme.kind == .glass ? 1 : fade)
+        .offset(x: (left ? 1 : -1) * amount * (width * size + 6))
+        .frame(width: max(width * (1 - amount), 0), alignment: left ? .trailing : .leading)
+        .padding(left ? .trailing : .leading, max(gap * (1 - amount), 0))
+        .allowsHitTesting(amount < 0.3).accessibilityHidden(amount > 0.5)
+    }
+}
+
+/// Folds an icon inside the address: it gets narrower, smaller and fainter, and gives its space away.
 private struct Tucked: ViewModifier {
     let amount: CGFloat
     let width: CGFloat
@@ -273,14 +306,6 @@ private struct Tucked: ViewModifier {
             .frame(width: max(width * (1 - amount), 0), alignment: toward)
             .padding(edge == .trailing ? .trailing : .leading, max(gap * (1 - amount), 0))
             .allowsHitTesting(amount < 0.3).accessibilityHidden(amount > 0.5)
-    }
-}
-
-/// Puts a surface behind a group of icons when the bar floats.
-private struct FloatingSurface: ViewModifier {
-    @Environment(\.theme) private var theme
-    func body(content: Content) -> some View {
-        if theme.docked { content } else { content.modifier(Surface(radius: theme.control / 2)) }
     }
 }
 
