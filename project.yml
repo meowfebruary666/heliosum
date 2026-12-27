@@ -1,0 +1,49 @@
+name: Helium
+options:
+  deploymentTarget:
+    iOS: "18.4"
+targets:
+  Helium:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Extensions]
+      - path: App/Extensions
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.helium.mobile
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_NSCameraUsageDescription: Websites can request access to your camera for calls or uploads.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Websites can request microphone access for calls or recording.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Websites can request your location while you browse.
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
+        SWIFT_VERSION: "5.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        OTHER_LDFLAGS: "$(inherited) -L\"$(BUILT_PRODUCTS_DIR)\" -lhelium"
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: "0.2.0"
+    preBuildScripts:
+      - name: Compile Rust browser core
+        script: 'bash "$SRCROOT/scripts/rust.sh"'
+        basedOnDependencyAnalysis: false
+    scheme:
+      testTargets:
+        - HeliumTests
+  HeliumTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Helium
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.helium.mobile.Tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"

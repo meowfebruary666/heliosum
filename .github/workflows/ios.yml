@@ -1,0 +1,27 @@
+name: Build Helium for iPhone
+on:
+  push:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: helium-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install xcodegen
+      - name: Build and package unsigned iPhone app
+        run: bash scripts/check-ios.sh 27 build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Helium-iPhone-unsigned
+          path: build/Helium-unsigned.ipa
+          if-no-files-found: error
+      - name: Test on iOS 27
+        run: bash scripts/check-ios.sh 27 test

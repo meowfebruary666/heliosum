@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+major=${1:-27}
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+if (( ${sdk%%.*} < major )); then
+    echo "Select Xcode with iOS $major SDK or newer." >&2
+    exit 1
+fi
+phase=${2:-all}
+args=(-project Helium.xcodeproj -scheme Helium -derivedDataPath "$PWD/build/DerivedData")
+if [[ "$phase" != test ]]; then
+    rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+    cargo test --locked
+    xcodegen generate
+    xcodebuild build "${args[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+    app=build/DerivedData/Build/Products/Release-iphoneos/Helium.app
+    test -x "$app/Helium"
+    test -s "$app/Extensions/uBlock.zip"
+    test -s "$app/Block.json"
+    stage=$(mktemp -d "$PWD/build/ipa.XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    ditto "$app" "$stage/Payload/Helium.app"
+    ditto -c -k --keepParent "$stage/Payload" build/Helium-unsigned.ipa
+    unzip -tq build/Helium-unsigned.ipa
+    if [[ "$phase" == build ]]; then exit 0; fi
+fi
+device=$(xcrun simctl list devices available --json | python3 -c '
+import json,sys,re
+major=int(sys.argv[1])
+devices=[]
+for key,group in json.load(sys.stdin)["devices"].items():
+    version=re.search(r"\.iOS-(\d+)-(\d+)",key)
+    if not version: continue
+    v=tuple(map(int,version.groups()))
+    if v[0]==major and v >= (18,4):
+        devices.extend((v,d["udid"]) for d in group if d["name"].startswith("iPhone"))
+if not devices: sys.exit(f"Install an iOS {major} iPhone simulator.")
+print(max(devices)[1])' "$major")
+xcodebuild test "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES

@@ -1,0 +1,98 @@
+import WebKit
+
+private extension WKWebExtension {
+    var requiredHosts: Set<WKWebExtension.MatchPattern> {
+        requestedPermissionMatchPatterns.union(allRequestedMatchPatterns)
+    }
+}
+
+@MainActor
+struct ExtensionFile: Identifiable {
+    static let directory = URL.applicationSupportDirectory.appending(path: "Extensions", directoryHint: .isDirectory)
+    let id: String
+    let name: String
+    let permissions: [String]
+    let data: Data
+
+    static func review(_ source: URL) async throws -> Self {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let limit = 32 * 1024 * 1024
+        guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= limit else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        let id = UUID().uuidString
+        let archive = FileManager.default.temporaryDirectory.appending(path: id + ".zip")
+        let data = try Data(contentsOf: source)
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        try data.write(to: archive, options: .completeFileProtection)
+        defer { try? FileManager.default.removeItem(at: archive) }
+        let addon = try await WKWebExtension(resourceBaseURL: archive)
+        guard addon.manifestVersion == 3, !addon.requestedPermissions.contains(.nativeMessaging) else {
+            throw CocoaError(.featureUnsupported)
+        }
+        if let error = addon.errors.first { throw error }
+        let permissions = addon.requestedPermissions.map(\.rawValue) + addon.requiredHosts.map(\.string)
+        return Self(id: id, name: addon.displayName ?? source.lastPathComponent,
+                    permissions: permissions.sorted(), data: data)
+    }
+
+    func install() throws {
+        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        try data.write(to: Self.directory.appending(path: id + ".zip"), options: [.atomic, .completeFileProtection])
+    }
+}
+
+@MainActor
+struct AddOns {
+    let controller = WKWebExtensionController()
+    var rules: WKContentRuleList?
+    var failures: [String] = []
+    var contexts: [String: WKWebExtensionContext] = [:]
+    var names: [URL: String] = [:]
+
+    mutating func prepare(_ session: Session) async {
+        if session.blocker {
+            do {
+                let url = Bundle.main.bundleURL.appending(path: "Block.json")
+                let source = try String(contentsOf: url, encoding: .utf8)
+                rules = try await withCheckedThrowingContinuation { continuation in
+                    WKContentRuleListStore.default().compileContentRuleList(
+                        forIdentifier: "HeliumBase", encodedContentRuleList: source
+                    ) { list, error in
+                        if let error { continuation.resume(throwing: error) }
+                        else { continuation.resume(returning: list) }
+                    }
+                }
+            } catch { failures.append(error.localizedDescription) }
+        }
+        let root = Bundle.main.bundleURL.appending(path: "Extensions", directoryHint: .isDirectory)
+        var sources: [URL] = []
+        if session.focus { sources.append(root.appending(path: "Focus", directoryHint: .isDirectory)) }
+        if session.contrast { sources.append(root.appending(path: "Contrast", directoryHint: .isDirectory)) }
+        if #available(iOS 18.6, *), session.ublock { sources.append(root.appending(path: "uBlock.zip")) }
+        let imports = (try? FileManager.default.contentsOfDirectory(at: ExtensionFile.directory,
+            includingPropertiesForKeys: nil))?.filter { $0.pathExtension == "zip" } ?? []
+        for source in sources + imports {
+            let id = source.deletingPathExtension().lastPathComponent
+            let imported = imports.contains(source)
+            if imported { names[source] = id }
+            do {
+                let addon = try await WKWebExtension(resourceBaseURL: source)
+                guard !addon.requestedPermissions.contains(.nativeMessaging) else { throw CocoaError(.featureUnsupported) }
+                if imported { names[source] = addon.displayName ?? id }
+                let context = WKWebExtensionContext(for: addon)
+                context.uniqueIdentifier = id
+                context.hasAccessToPrivateData = false
+                for permission in addon.requestedPermissions {
+                    context.setPermissionStatus(.grantedExplicitly, for: permission)
+                }
+                for pattern in addon.requiredHosts {
+                    context.setPermissionStatus(.grantedExplicitly, for: pattern)
+                }
+                try controller.load(context)
+                contexts[id] = context
+            } catch { failures.append("\(id): \(error.localizedDescription)") }
+        }
+    }
+}

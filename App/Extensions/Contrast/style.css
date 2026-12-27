@@ -1,0 +1,5 @@
+:is(article, main) :is(p, li, blockquote, h1, h2, h3) {
+    color: CanvasText !important;
+    background-color: Canvas !important;
+}
+a[href] { text-decoration: underline !important; text-underline-offset: .16em !important; }

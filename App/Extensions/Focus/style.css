@@ -1,0 +1,7 @@
+body:has(article) :is(aside, [role="complementary"], .related-posts, .share-buttons) {
+    display: none !important;
+}
+article p, article li {
+    line-height: 1.75 !important;
+    max-width: 68ch !important;
+}
