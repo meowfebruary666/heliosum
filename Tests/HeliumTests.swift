@@ -320,22 +320,34 @@ final class HeliumTests: XCTestCase {
                      "https://www.roblox.com/"]
         let script = "JSON.stringify({url: location.href.slice(0, 60), width: innerWidth, page: document.documentElement.scrollWidth, "
             + "viewport: (document.querySelector('meta[name=viewport]') || {}).content || 'none', title: document.title.slice(0, 40)})"
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
         for site in sites {
-            for named in [false, true] {
+            let host = URL(string: site)?.host ?? "site"
+            let pair = [false, true].map { named in
                 let configuration = WKWebViewConfiguration()
                 configuration.websiteDataStore = .nonPersistent()
                 if named { configuration.applicationNameForUserAgent = BrowserTab.agent }
-                let web = WKWebView(frame: UIScreen.main.bounds, configuration: configuration)
-                web.load(URLRequest(url: try XCTUnwrap(URL(string: site))))
-                try await Task.sleep(nanoseconds: 7_000_000_000)
-                let found = try? await web.evaluateJavaScript(script) as? String
-                print("SITE \(named ? "safari " : "default") \(site) \(found ?? "nothing")")
-                if let picture = try? await web.takeSnapshot(configuration: nil) {
+                let web = WKWebView(frame: window.bounds, configuration: configuration)
+                window.addSubview(web)
+                web.load(URLRequest(url: URL(string: site)!))
+                return (name: named ? "safari" : "default", web: web)
+            }
+            try await Task.sleep(nanoseconds: 7_000_000_000)
+            // Answers are collected as they come, because a busy page may never give one.
+            for (name, web) in pair {
+                web.evaluateJavaScript(script) { found, _ in print("SITE \(name) \(site) \(found ?? "nothing")") }
+                web.takeSnapshot(with: nil) { [weak self] picture, _ in
+                    guard let picture else { return }
                     let shot = XCTAttachment(image: picture)
-                    shot.name = "\(URL(string: site)?.host ?? "site")-\(named ? "safari" : "default")"
+                    shot.name = "\(host)-\(name)"
                     shot.lifetime = .keepAlways
-                    add(shot)
+                    self?.add(shot)
                 }
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            for (_, web) in pair {
+                web.stopLoading()
+                web.removeFromSuperview()
             }
         }
     }
