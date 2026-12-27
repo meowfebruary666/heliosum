@@ -18,15 +18,11 @@ enum Panel: String, Identifiable {
 }
 
 struct BrowserScreen: View {
-    @StateObject private var browser: Browser
+    @StateObject private var browser = Browser()
     @Environment(\.scenePhase) private var phase
     @State private var panel: Panel?
     @State private var editing = false
     @State private var revision = 0
-
-    init(browser: @autoclosure @escaping () -> Browser = Browser()) {
-        _browser = StateObject(wrappedValue: browser())
-    }
 
     var body: some View {
         VStack(spacing: Metrics.padding) {
