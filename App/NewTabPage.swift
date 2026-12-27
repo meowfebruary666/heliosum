@@ -47,9 +47,7 @@ struct NewTabPage: View {
         case .nothing:
             TimelineView(.everyMinute) { now in
                 VStack(spacing: 6) {
-                    Text(now.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
-                        .font(.custom("Doto-Black", size: 84, relativeTo: .largeTitle)).foregroundStyle(theme.text)
-                        .lineLimit(1).minimumScaleFactor(0.5)
+                    DotClock(date: now.date)
                     HStack(spacing: 8) {
                         Circle().fill(theme.accent).frame(width: 7, height: 7)
                         Text(now.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -132,5 +130,30 @@ struct IncognitoPage: View {
             Text(title).foregroundStyle(theme.text)
             ForEach(items, id: \.self) { Text("•  \($0)") }
         }
+    }
+}
+
+/// The time in dots. The colon is drawn here because the font's own runs together at this weight.
+private struct DotClock: View {
+    let date: Date
+    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .largeTitle) private var dot: CGFloat = 9
+
+    var body: some View {
+        let time = date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        let parts = time.split { !$0.isNumber }
+        HStack(spacing: dot) {
+            ForEach(parts.indices, id: \.self) { index in
+                if index > 0 {
+                    VStack(spacing: dot * 2) {
+                        Rectangle().frame(width: dot, height: dot)
+                        Rectangle().frame(width: dot, height: dot)
+                    }
+                }
+                Text(parts[index]).font(.custom("Doto-Black", size: 84, relativeTo: .largeTitle)).lineLimit(1)
+            }
+        }
+        .foregroundStyle(theme.text).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityElement(children: .ignore).accessibilityLabel(time)
     }
 }

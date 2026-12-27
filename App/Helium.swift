@@ -19,6 +19,7 @@ struct BrowserScreen: View {
     @StateObject private var browser = Browser()
     @ObservedObject private var launch = Launch.shared
     @AppStorage(Theme.storage) private var look = Theme.Kind.helium
+    @AppStorage(PageFont.storage) private var pageFont = true
     @Environment(\.scenePhase) private var phase
     @State private var panel: Panel?
     @State private var draft = ""
@@ -26,6 +27,7 @@ struct BrowserScreen: View {
     @State private var minimized = false
     @State private var overview = false
     @State private var revision = 0
+    @State private var candidate: ExtensionFile?
 
     private var theme: Theme { .of(look) }
 
@@ -61,6 +63,8 @@ struct BrowserScreen: View {
         .onChange(of: browser.web?.isLoading) { _, loading in
             if loading == true { withAnimation(.snappy) { minimized = false } }
         }
+        .onChange(of: look) { browser.applyPageFont() }
+        .onChange(of: pageFont) { browser.applyPageFont() }
         .onChange(of: launch.request) { serve() }
         .onChange(of: browser.preparing) { serve() }
         .sensoryFeedback(.selection, trigger: browser.tab.id)
@@ -71,6 +75,16 @@ struct BrowserScreen: View {
             BrowserPanel(browser: browser, panel: item) { revision += 1 }
         }
         .sheet(item: $browser.article) { Reader(article: $0) }
+        .sheet(item: $candidate) { file in
+            ExtensionReview(file: file) { result in
+                candidate = nil
+                switch result {
+                case .success(true): revision += 1
+                case .success(false): break
+                case .failure(let error): browser.message = error.localizedDescription
+                }
+            }
+        }
         .sheet(item: $browser.download) { file in
             VStack(spacing: 24) {
                 Image(systemName: "arrow.down.to.line").font(.largeTitle).foregroundStyle(theme.accent)
@@ -106,6 +120,12 @@ struct BrowserScreen: View {
                     if browser.tab.private { IncognitoPage() } else { NewTabPage(browser: browser) { browser.go($0) } }
                 }
             }.safeAreaPadding(.bottom, theme.inset)
+            if !editing, !browser.tab.private, let store = Store(browser.url) {
+                StoreButton(store: store, installed: browser.addons.contexts[store.id] != nil,
+                            found: { candidate = $0 }, failed: { browser.message = $0 })
+                    .id(store.id).padding(.bottom, theme.inset + 12)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
         }
     }
 

@@ -20,6 +20,8 @@ Choose a theme in Settings:
 - **Nothing**: black, white and one red, with dot matrix type. Nothing's own fonts are not free to redistribute, so it uses Doto and Geist.
 - **Material 3**: the baseline color scheme. iOS has no wallpaper colors to derive a scheme from.
 
+Liquid Glass, Nothing and Material 3 also show websites in their font, except code and icons. Settings can turn that off.
+
 Site icons are requested from the site you visit, without cookies. They are removed with your history, and icons from incognito tabs are never stored.
 
 ## Build
@@ -41,7 +43,7 @@ Push the project to GitHub with Actions enabled. In **Actions → Build Helium f
 
 ## Extensions
 
-Open the icon next to the address → Manage Extensions, or Settings. Enable bundled extensions or import a trusted Manifest V3 ZIP with manifest.json at its root. Review site access before installing. WebKit API support varies. Native messaging, Chrome Store installation and Safari extension sharing are unavailable. Private tabs exclude extensions. Changing extensions reloads tabs.
+Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-ons and tap **Add to Helium**, or import a ZIP, CRX or XPI file in Settings. Review its access before adding it. The package is downloaded from the store directly, without cookies. WebKit decides what works: extensions that need a companion app, or browser features iPhone lacks, load only in part. Extensions are not updated automatically; add one again to update it. Private tabs exclude extensions. Changing extensions reloads tabs.
 
 ## Sources
 

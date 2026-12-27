@@ -46,7 +46,8 @@ struct Surface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius)
         if theme.kind == .glass {
             if #available(iOS 26.0, *) {
-                content.glassEffect(.regular.interactive(), in: shape)
+                // Not interactive: such glass also takes touches meant for a menu that is open above it.
+                content.glassEffect(.regular, in: shape)
             } else {
                 content.background(.regularMaterial, in: shape)
                     .overlay { shape.strokeBorder(theme.outline, lineWidth: 0.5) }

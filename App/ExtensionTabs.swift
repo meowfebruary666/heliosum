@@ -29,6 +29,84 @@ extension Browser: WKWebExtensionWindow, WKWebExtensionControllerDelegate {
     }
 
     func webExtensionController(_ controller: WKWebExtensionController,
+                                openNewTabUsing configuration: WKWebExtension.TabConfiguration,
+                                for context: WKWebExtensionContext,
+                                completionHandler: @escaping ((any WKWebExtensionTab)?, (any Error)?) -> Void) {
+        guard !preparing, let url = configuration.url else {
+            completionHandler(nil, CocoaError(.userCancelled))
+            return
+        }
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            newTab(false, request: URLRequest(url: url))
+            completionHandler(web, nil)
+        } else {
+            completionHandler(nil, show(url, of: context) ? nil : CocoaError(.userCancelled))
+        }
+    }
+
+    func webExtensionController(_ controller: WKWebExtensionController, openOptionsPageFor context: WKWebExtensionContext,
+                                completionHandler: @escaping ((any Error)?) -> Void) {
+        completionHandler(showOptions(of: context) ? nil : CocoaError(.userCancelled))
+    }
+
+    func webExtensionController(_ controller: WKWebExtensionController,
+                                promptForPermissions permissions: Set<WKWebExtension.Permission>,
+                                in tab: (any WKWebExtensionTab)?, for context: WKWebExtensionContext,
+                                completionHandler: @escaping (Set<WKWebExtension.Permission>, Date?) -> Void) {
+        ask(context, for: permissions.map(\.rawValue)) { completionHandler($0 ? permissions : [], nil) }
+    }
+
+    func webExtensionController(_ controller: WKWebExtensionController,
+                                promptForPermissionMatchPatterns patterns: Set<WKWebExtension.MatchPattern>,
+                                in tab: (any WKWebExtensionTab)?, for context: WKWebExtensionContext,
+                                completionHandler: @escaping (Set<WKWebExtension.MatchPattern>, Date?) -> Void) {
+        ask(context, for: patterns.map(\.string)) { completionHandler($0 ? patterns : [], nil) }
+    }
+
+    func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionToAccess urls: Set<URL>,
+                                in tab: (any WKWebExtensionTab)?, for context: WKWebExtensionContext,
+                                completionHandler: @escaping (Set<URL>, Date?) -> Void) {
+        ask(context, for: Array(Set(urls.compactMap(\.host)))) { completionHandler($0 ? urls : [], nil) }
+    }
+
+    /// The screen on top, so that extension pages also open over Settings.
+    private var front: UIViewController? {
+        var top = web?.window?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    private func ask(_ context: WKWebExtensionContext, for access: [String], answer: @escaping (Bool) -> Void) {
+        guard let front else { answer(false); return }
+        let alert = UIAlertController(title: "Allow \(context.webExtension.displayName ?? "this extension")?",
+                                      message: access.sorted().joined(separator: "\n"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Don’t Allow", style: .cancel) { _ in answer(false) })
+        alert.addAction(UIAlertAction(title: "Allow", style: .default) { _ in answer(true) })
+        front.present(alert, animated: true)
+    }
+
+    @discardableResult
+    func showOptions(of context: WKWebExtensionContext) -> Bool {
+        context.optionsPageURL.map { show($0, of: context) } ?? false
+    }
+
+    /// Pages that belong to an extension need its own web view, so they open in a sheet.
+    private func show(_ url: URL, of context: WKWebExtensionContext) -> Bool {
+        guard let configuration = context.webViewConfiguration, let front else { return false }
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.load(URLRequest(url: url))
+        let page = UIViewController()
+        page.view = view
+        page.title = context.webExtension.displayName
+        let bar = UINavigationController(rootViewController: page)
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak bar] _ in
+            bar?.dismiss(animated: true)
+        })
+        front.present(bar, animated: true)
+        return true
+    }
+
+    func webExtensionController(_ controller: WKWebExtensionController,
                                 presentActionPopup action: WKWebExtension.Action,
                                 for context: WKWebExtensionContext, completionHandler: @escaping (Error?) -> Void) {
         guard !tab.private, let presenter = web?.window?.rootViewController,

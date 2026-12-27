@@ -8,6 +8,7 @@ struct BrowserPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @AppStorage(Theme.storage) private var look = Theme.Kind.helium
+    @AppStorage(PageFont.storage) private var pageFont = true
     @State private var query = ""
     @State private var changed = false
     @State private var confirmClear = false
@@ -72,9 +73,16 @@ struct BrowserPanel: View {
         })
     }
 
+    private static let stores = [
+        (name: "Chrome Web Store", url: URL(string: "https://chromewebstore.google.com/category/extensions")!),
+        (name: "Firefox Add-ons", url: URL(string: "https://addons.mozilla.org/firefox/extensions/")!),
+        (name: "Edge Add-ons", url: URL(string: "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home")!)
+    ]
+    private static let packages = [.zip] + ["crx", "xpi"].compactMap { UTType(filenameExtension: $0) }
+
     private var settings: some View {
         Form {
-            Section("Theme") {
+            Section {
                 HStack(spacing: 10) {
                     ForEach(Theme.Kind.allCases) { kind in
                         Button { look = kind } label: { ThemePreview(theme: .of(kind), selected: look == kind) }
@@ -82,6 +90,11 @@ struct BrowserPanel: View {
                             .accessibilityAddTraits(look == kind ? .isSelected : [])
                     }
                 }.padding(.vertical, 6)
+                Toggle("Use theme font on websites", isOn: $pageFont)
+            } header: {
+                Text("Theme")
+            } footer: {
+                Text("The Helium theme keeps each website’s own font. Code and icons always do.")
             }
             .listRowBackground(theme.row).sensoryFeedback(.selection, trigger: look)
             Section("Search engine") {
@@ -105,21 +118,31 @@ struct BrowserPanel: View {
                         HStack {
                             Text(browser.addons.names[url] ?? url.lastPathComponent)
                             Spacer()
+                            if let context = browser.addons.contexts[url.deletingPathExtension().lastPathComponent],
+                               context.optionsPageURL != nil {
+                                Button("Options") { browser.showOptions(of: context) }.buttonStyle(.borderless)
+                            }
                             Button("Remove", role: .destructive) {
                                 do {
                                     try FileManager.default.removeItem(at: url)
                                     removed.insert(url)
                                     changed = true
                                 } catch { importError = error.localizedDescription }
-                            }
+                            }.buttonStyle(.borderless)
                         }
                     }
                 }
-                Button("Import Extension ZIP", systemImage: "square.and.arrow.down") { importing = true }
+                ForEach(Self.stores, id: \.name) { store in
+                    Button(store.name, systemImage: "bag") {
+                        browser.newTab(false, request: URLRequest(url: store.url))
+                        dismiss()
+                    }
+                }
+                Button("Import from Files", systemImage: "square.and.arrow.down") { importing = true }
             } header: {
                 Text("Extensions")
             } footer: {
-                Text("Bundled extensions can read and change all sites in regular tabs. Changes reload tabs and discard form edits.")
+                Text("Open an extension’s page in a store, then tap Add to Helium. Extensions run in regular tabs only, and some need features iPhone does not have. Changes reload tabs and discard form edits.")
             }.listRowBackground(theme.row)
             Section {
                 Button("Delete Browsing Data", role: .destructive) { confirmClear = true }.foregroundStyle(theme.error)
@@ -127,33 +150,21 @@ struct BrowserPanel: View {
                 .listRowBackground(theme.row)
         }
         .modifier(SheetStyle())
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.zip]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: Self.packages) { result in
             Task {
                 do { candidate = try await ExtensionFile.review(result.get()) }
                 catch { importError = error.localizedDescription }
             }
         }
         .sheet(item: $candidate) { item in
-            NavigationStack {
-                List {
-                    Section("Requested access") {
-                        Text("Install only extensions you trust. They can read and modify matching pages.")
-                        ForEach(item.permissions, id: \.self) { Text(verbatim: $0).font(.body.monospaced()) }
-                    }
-                }
-                .navigationTitle(item.name)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { candidate = nil } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Install") {
-                            candidate = nil
-                            do {
-                                try item.install()
-                                changed = true
-                                dismiss()
-                            } catch { importError = error.localizedDescription }
-                        }
-                    }
+            ExtensionReview(file: item) { result in
+                candidate = nil
+                switch result {
+                case .success(true):
+                    changed = true
+                    dismiss()
+                case .success(false): break
+                case .failure(let error): importError = error.localizedDescription
                 }
             }
         }

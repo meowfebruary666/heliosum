@@ -88,11 +88,35 @@ final class InterfaceTests: XCTestCase {
         }
     }
 
+    /// Adds an extension from its store page and finds it in Settings.
+    func testStore() {
+        launch("glass", .light)
+        open("https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh")
+        let add = app.buttons["store"]
+        XCTAssertTrue(add.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 4)
+        capture("store-page")
+        add.tap()
+        let confirm = app.navigationBars.buttons["Add"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 60))
+        capture("store-review")
+        confirm.tap()
+        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 5)
+        capture("store-added")
+        menu("Settings")
+        let row = app.staticTexts["Dark Reader"]
+        for _ in 0..<4 where !row.exists { app.swipeUp() }
+        capture("store-settings")
+        XCTAssertTrue(row.exists)
+    }
+
     /// Uses every part of the browser in one theme, then looks at the main screens in the others.
     private func walk(_ appearance: XCUIDevice.Appearance) {
         let suffix = appearance == .dark ? "dark" : "light"
         launch("glass", appearance)
-        if app.buttons["Reload"].exists { menu("New Tab") }
+        // New tabs open at the end, so the tabs used below are next to each other whatever was open before.
+        menu("New Tab")
 
         open("example.com")
         XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 20))
@@ -152,8 +176,11 @@ final class InterfaceTests: XCTestCase {
             app.buttons["address"].swipeUp()
             XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
             capture("\(theme)-tabs-\(suffix)")
-            // The empty tab from before is last, so the next theme starts on it.
-            app.buttons.matching(identifier: "tab").matching(NSPredicate(format: "label == 'New Tab'")).firstMatch.tap()
+            // Back to the empty tab at the end, where the next theme starts.
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 5))
+            app.buttons["address"].swipeLeft()
+            XCTAssertTrue(app.buttons["Reload"].waitForNonExistence(timeout: 5))
         }
     }
 }

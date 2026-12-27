@@ -139,4 +139,86 @@ final class HeliumTests: XCTestCase {
         XCTAssertNil(browser.icon("https://icons.example/page"))
         XCTAssertTrue(Favicons.load(["icons.example"]).isEmpty)
     }
+
+    func testStoreLinks() throws {
+        let id = "ddkjiahejlhfcafbddmgiahcphecmpfh"
+        func store(_ text: String) -> Store? { Store(URL(string: text)) }
+        XCTAssertEqual(store("https://chromewebstore.google.com/detail/ublock-origin-lite/\(id)?hl=en"), .chrome(id))
+        XCTAssertEqual(store("https://chrome.google.com/webstore/detail/\(id)"), .chrome(id))
+        XCTAssertEqual(store("https://microsoftedge.microsoft.com/addons/detail/name/\(id)"), .edge(id))
+        XCTAssertEqual(store("https://addons.mozilla.org/en-US/android/addon/darkreader/"), .firefox("darkreader"))
+        XCTAssertNil(store("https://chromewebstore.google.com/category/extensions"))
+        XCTAssertNil(store("https://addons.mozilla.org/en-US/firefox/extensions/"))
+        XCTAssertNil(store("https://chromewebstore.google.com.evil.test/detail/x/\(id)"))
+        XCTAssertFalse(Store.firefox("../../a/b").id.contains("/"))
+    }
+
+    func testStorePackages() throws {
+        let zip = Data([0x50, 0x4B, 3, 4, 9])
+        let magic = Data("Cr24".utf8)
+        XCTAssertEqual(try Store.archive(zip), zip)
+        XCTAssertEqual(try Store.archive(magic + Data([3, 0, 0, 0, 5, 0, 0, 0, 1, 2, 3, 4, 5]) + zip), zip)
+        XCTAssertEqual(try Store.archive(magic + Data([2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 2, 3]) + zip), zip)
+        XCTAssertThrowsError(try Store.archive(magic + Data([3, 0, 0, 0, 255, 255, 255, 255, 1, 2, 3, 4])))
+        XCTAssertThrowsError(try Store.archive(Data("<html>".utf8)))
+    }
+
+    /// Downloads a real extension from each store, then installs and loads it.
+    @MainActor
+    func testStoreDownloads() async throws {
+        let stores: [Store] = [.chrome("ddkjiahejlhfcafbddmgiahcphecmpfh"), .chrome("eimadpbcbfnmbkopoojfekhnkhdbieeh"),
+                               .edge("ifoakfbpdcdoeenechcleahebpibofpc"), .firefox("darkreader")]
+        for store in stores {
+            do {
+                let file = try await store.download()
+                XCTAssertFalse(file.permissions.isEmpty, store.id)
+                print("STORE \(store.id): \(file.name), \(file.data.count) bytes, warnings: \(file.warnings)")
+                try file.install()
+                defer { try? FileManager.default.removeItem(at: ExtensionFile.directory.appending(path: store.id + ".zip")) }
+                var extensions = AddOns()
+                await extensions.prepare(try XCTUnwrap(Core.run("", "").state))
+                XCTAssertNotNil(extensions.contexts[store.id], "\(store.id): \(extensions.failures)")
+            } catch { XCTFail("\(store.id): \(error)") }
+        }
+    }
+
+    @MainActor
+    func testPageFont() async throws {
+        let settings = UserDefaults.standard
+        let before = settings.string(forKey: Theme.storage)
+        defer { settings.set(before, forKey: Theme.storage) }
+        let browser = Browser()
+        await browser.prepare()
+        browser.newTab(true)
+        let web = try XCTUnwrap(browser.web)
+        let page = """
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <style>p.a { font-family: Georgia !important }</style><p class="a">Text</p><pre>code</pre>
+        """
+        func family(_ element: String) async throws -> String {
+            try await web.evaluateJavaScript("getComputedStyle(document.querySelector('\(element)')).fontFamily") as? String ?? ""
+        }
+        func wait(for expected: String) async throws {
+            for _ in 0..<100 {
+                if (try? await family("p"))?.contains(expected) == true { return }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let found = try await family("p")
+            XCTFail("Expected \(expected), found \(found)")
+        }
+        settings.set("nothing", forKey: Theme.storage)
+        web.loadHTMLString(page, baseURL: URL(string: "https://example.org"))
+        try await wait(for: "Helium Page Font")
+        let code = try await family("pre")
+        XCTAssertFalse(code.contains("Helium"))
+        let ready = try await web.evaluateJavaScript("[...document.fonts].filter(f => f.status == 'loaded').length") as? Int
+        XCTAssertEqual(ready, 2)
+        // Pages that are already open change with the theme.
+        settings.set("helium", forKey: Theme.storage)
+        browser.applyPageFont()
+        try await wait(for: "Georgia")
+        settings.set("glass", forKey: Theme.storage)
+        browser.applyPageFont()
+        try await wait(for: "-apple-system")
+    }
 }

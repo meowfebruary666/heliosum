@@ -145,6 +145,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         configuration.preferences.isElementFullscreenEnabled = true
         if tab.private { configuration.websiteDataStore = ephemeral }
         else { configuration.webExtensionController = addons.controller }
+        PageFont.install(in: configuration.userContentController)
         if let rules = addons.rules { configuration.userContentController.add(rules) }
         let view = BrowserTab(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true

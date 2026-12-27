@@ -12,29 +12,30 @@ struct ExtensionFile: Identifiable {
     let id: String
     let name: String
     let permissions: [String]
+    /// Parts of the extension that WebKit does not support.
+    let warnings: [String]
     let data: Data
 
-    static func review(_ source: URL) async throws -> Self {
+    static func review(_ source: URL, id: String = UUID().uuidString) async throws -> Self {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        let limit = 32 * 1024 * 1024
+        let limit = 128 * 1024 * 1024
         guard let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= limit else {
             throw CocoaError(.fileReadTooLarge)
         }
-        let id = UUID().uuidString
-        let archive = FileManager.default.temporaryDirectory.appending(path: id + ".zip")
-        let data = try Data(contentsOf: source)
+        let archive = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".zip")
+        let data = try Store.archive(Data(contentsOf: source))
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
         try data.write(to: archive, options: .completeFileProtection)
         defer { try? FileManager.default.removeItem(at: archive) }
         let addon = try await WKWebExtension(resourceBaseURL: archive)
-        guard addon.manifestVersion == 3, !addon.requestedPermissions.contains(.nativeMessaging) else {
-            throw CocoaError(.featureUnsupported)
+        var warnings = addon.errors.map(\.localizedDescription)
+        if addon.requestedPermissions.contains(.nativeMessaging) {
+            warnings.append("It asks for a companion app on a computer, which is not available on iPhone.")
         }
-        if let error = addon.errors.first { throw error }
         let permissions = addon.requestedPermissions.map(\.rawValue) + addon.requiredHosts.map(\.string)
         return Self(id: id, name: addon.displayName ?? source.lastPathComponent,
-                    permissions: permissions.sorted(), data: data)
+                    permissions: permissions.sorted(), warnings: warnings, data: data)
     }
 
     func install() throws {
@@ -79,12 +80,11 @@ struct AddOns {
             if imported { names[source] = id }
             do {
                 let addon = try await WKWebExtension(resourceBaseURL: source)
-                guard !addon.requestedPermissions.contains(.nativeMessaging) else { throw CocoaError(.featureUnsupported) }
                 if imported { names[source] = addon.displayName ?? id }
                 let context = WKWebExtensionContext(for: addon)
                 context.uniqueIdentifier = id
                 context.hasAccessToPrivateData = false
-                for permission in addon.requestedPermissions {
+                for permission in addon.requestedPermissions where permission != .nativeMessaging {
                     context.setPermissionStatus(.grantedExplicitly, for: permission)
                 }
                 for pattern in addon.requiredHosts {
