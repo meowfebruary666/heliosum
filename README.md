@@ -24,6 +24,8 @@ Liquid Glass, Nothing and Material 3 also show websites in their font, except co
 
 Each theme draws its own switches, lists, menus, dialogs and sheet headers. Liquid Glass uses the system’s. Menus that open when something is held, the share sheet, the keyboard and the file picker always look like iOS.
 
+Each theme also moves in its own way: bubbles and electrons in Helium, droplets in Liquid Glass, a dot matrix in Nothing and turning shapes in Material 3. Animations can be turned off in Settings, and rest in Low Power Mode and with Reduce Motion. `bash scripts/check-ios.sh 27 motion` records them.
+
 Site icons are requested from the site you visit, without cookies. They are removed with your history, and icons from incognito tabs are never stored.
 
 ## Build
