@@ -6,6 +6,8 @@ struct BrowserPanel: View {
     let panel: Panel
     let reload: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    @AppStorage(Theme.storage) private var look = Theme.Kind.helium
     @State private var query = ""
     @State private var changed = false
     @State private var confirmClear = false
@@ -18,7 +20,6 @@ struct BrowserPanel: View {
         NavigationStack {
             Group {
                 switch panel {
-                case .tabs: tabs
                 case .history, .bookmarks: library
                 case .settings: settings
                 }
@@ -26,49 +27,10 @@ struct BrowserPanel: View {
             .navigationTitle(panel.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .toolbarBackground(Palette.frame, for: .navigationBar)
+            .toolbarBackground(theme.sheet, for: .navigationBar)
         }
-        .tint(Palette.accent)
+        .tint(theme.accent)
         .onDisappear { if changed { reload() } }
-    }
-
-    private var tabs: some View {
-        List {
-            ForEach([false, true], id: \.self) { incognito in
-                let tabs = browser.session.tabs.filter {
-                    $0.private == incognito && (query.isEmpty || $0.label.localizedCaseInsensitiveContains(query)
-                        || $0.url.localizedCaseInsensitiveContains(query))
-                }
-                if !tabs.isEmpty {
-                    Section(incognito ? "Incognito Tabs" : "Open Tabs") {
-                        ForEach(tabs) { tab in
-                            HStack {
-                                Button {
-                                    browser.change(["op":"select","id":tab.id])
-                                    dismiss()
-                                } label: {
-                                    PageRow(icon: browser.icon(tab.url), title: tab.label, url: tab.url)
-                                }.accessibilityAddTraits(tab.id == browser.tab.id ? .isSelected : [])
-                                Button("Close Tab", systemImage: "xmark") {
-                                    browser.change(["op":"close","id":tab.id])
-                                }
-                                .labelStyle(.iconOnly).font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Palette.secondary).frame(width: 36, height: 36)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowBackground(tab.id == browser.tab.id ? Palette.field : Color.clear)
-                        }
-                        if incognito {
-                            Button("Close Incognito Tabs", role: .destructive) {
-                                browser.change(["op":"closePrivate"])
-                            }.foregroundStyle(Palette.error).listRowBackground(Color.clear)
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.plain).heliumSheet()
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tabs")
     }
 
     private var library: some View {
@@ -93,10 +55,10 @@ struct BrowserPanel: View {
             }
             if panel == .history && !pages.isEmpty {
                 Button("Clear History", role: .destructive) { browser.send(["op":"clearHistory"]) }
-                    .foregroundStyle(Palette.error).listRowBackground(Color.clear)
+                    .foregroundStyle(theme.error).listRowBackground(Color.clear)
             }
         }
-        .listStyle(.plain).heliumSheet()
+        .listStyle(.plain).modifier(SheetStyle())
         .searchable(text: $query, prompt: panel == .history ? "Search history" : "Search bookmarks")
         .overlay {
             if matches.isEmpty { ContentUnavailableView("No items", systemImage: "tray") }
@@ -112,16 +74,26 @@ struct BrowserPanel: View {
 
     private var settings: some View {
         Form {
+            Section("Theme") {
+                HStack(spacing: 10) {
+                    ForEach(Theme.Kind.allCases) { kind in
+                        Button { look = kind } label: { ThemePreview(theme: .of(kind), selected: look == kind) }
+                            .buttonStyle(PressStyle()).accessibilityLabel(kind.name)
+                            .accessibilityAddTraits(look == kind ? .isSelected : [])
+                    }
+                }.padding(.vertical, 6)
+            }
+            .listRowBackground(theme.row).sensoryFeedback(.selection, trigger: look)
             Section("Search engine") {
                 Picker("Used in the address bar", selection: Binding(get: { browser.session.engine }, set: { name in
                     browser.send(["op":"engine","name":name])
                 })) {
                     ForEach(["DuckDuckGo", "Brave", "Google"], id: \.self) { Text($0) }
                 }
-            }.listRowBackground(Palette.field)
+            }.listRowBackground(theme.row)
             Section("Privacy and security") {
                 Toggle("Block common trackers", isOn: option("blocker", \.blocker))
-            }.listRowBackground(Palette.field)
+            }.listRowBackground(theme.row)
             Section {
                 if #available(iOS 18.6, *) {
                     Toggle("uBlock Origin Lite", isOn: option("ublock", \.ublock))
@@ -148,13 +120,13 @@ struct BrowserPanel: View {
                 Text("Extensions")
             } footer: {
                 Text("Bundled extensions can read and change all sites in regular tabs. Changes reload tabs and discard form edits.")
-            }.listRowBackground(Palette.field)
+            }.listRowBackground(theme.row)
             Section {
-                Button("Delete Browsing Data", role: .destructive) { confirmClear = true }.foregroundStyle(Palette.error)
+                Button("Delete Browsing Data", role: .destructive) { confirmClear = true }.foregroundStyle(theme.error)
             } footer: { Text("Closes tabs and removes history, cookies and site data. Bookmarks are kept.") }
-                .listRowBackground(Palette.field)
+                .listRowBackground(theme.row)
         }
-        .heliumSheet()
+        .modifier(SheetStyle())
         .fileImporter(isPresented: $importing, allowedContentTypes: [.zip]) { result in
             Task {
                 do { candidate = try await ExtensionFile.review(result.get()) }
@@ -201,17 +173,53 @@ struct BrowserPanel: View {
     }
 }
 
+/// A small drawing of the browser in a theme.
+private struct ThemePreview: View {
+    let theme: Theme
+    let selected: Bool
+    @Environment(\.theme) private var current
+
+    var body: some View {
+        let frame = RoundedRectangle(cornerRadius: 12)
+        VStack(spacing: 6) {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: theme.tileRadius / 4).fill(theme.tile).frame(width: 11, height: 11)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 3) {
+                    Circle().fill(theme.accent).frame(width: 7, height: 7)
+                    RoundedRectangle(cornerRadius: theme.radius / 4).fill(theme.field)
+                        .overlay { RoundedRectangle(cornerRadius: theme.radius / 4).strokeBorder(theme.outline, lineWidth: 0.5) }
+                        .frame(height: 13)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 6)
+                .background(theme.docked ? theme.bar : .clear)
+            }
+            .frame(maxWidth: .infinity).frame(height: 92).background(theme.page).clipShape(frame)
+            .overlay { frame.strokeBorder(selected ? current.accent : current.outline, lineWidth: selected ? 2.5 : 1) }
+            Text(theme.kind.name).font(current.font(.caption2, selected ? .semibold : .regular))
+                .foregroundStyle(selected ? current.text : current.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        }.contentShape(Rectangle())
+    }
+}
+
 private struct PageRow: View {
     let icon: UIImage?
     let title: String
     let url: String
+    @Environment(\.theme) private var theme
+
     var body: some View {
         HStack(spacing: 12) {
             SiteIcon(image: icon, url: url, size: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                Text(title).font(theme.font(.subheadline)).foregroundStyle(theme.text).lineLimit(1)
                 if let host = Address(url)?.host {
-                    Text(host).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.head)
+                    Text(host).font(theme.label(.caption)).foregroundStyle(theme.secondary).lineLimit(1).truncationMode(.head)
                 }
             }
             Spacer(minLength: 0)

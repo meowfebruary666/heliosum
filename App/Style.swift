@@ -1,51 +1,5 @@
 import SwiftUI
 
-/// Helium's default (grayscale) theme, resolved from its color mixers.
-/// See patches/helium/ui/helium-color-scheme.patch and helium_chrome_color_mixer.cc.
-enum Palette {
-    /// Tab strip, toolbar and the frame around the page.
-    static let frame = color(0xFFFFFF, 0x1E2020)
-    /// Address bar and active tab.
-    static let field = color(0xE8E8E8, 0x3A3C3C, alpha: 0.8)
-    /// Address bar suggestions.
-    static let popup = color(0xFFFFFF, 0x3A3C3C)
-    /// New tab page.
-    static let page = color(0xFFFFFF, 0x272929)
-    static let tile = color(0xE8E8E8, 0x434659)
-    static let outline = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? rgb(0xFDFCFC, 0.1) : rgb(0xE8E8E8, 1)
-    })
-    static let divider = color(0xE8E8E8, 0x5D5E5F)
-    static let highlight = Color(uiColor: UIColor {
-        $0.userInterfaceStyle == .dark ? rgb(0xFDFCFC, 0.1) : rgb(0x1A1C1C, 0.06)
-    })
-    static let text = color(0x1A1C1C, 0xE3E2E2)
-    static let secondary = color(0x464747, 0xC6C6C6)
-    static let accent = color(0x3551D2, 0xBAC3FF)
-    static let error = color(0xBA1A1A, 0xFFB4AB)
-
-    private static func rgb(_ hex: UInt32, _ alpha: CGFloat) -> UIColor {
-        UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-    }
-
-    private static func color(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
-        Color(uiColor: UIColor { rgb($0.userInterfaceStyle == .dark ? dark : light, alpha) })
-    }
-}
-
-/// Helium's layout constants, using its touch sizes where it defines them.
-enum Metrics {
-    static let padding: CGFloat = 4
-    static let bar: CGFloat = 36
-    static let icon: CGFloat = 18
-    static let radius: CGFloat = 8
-    static let popupRadius: CGFloat = 12
-    static let frameInset: CGFloat = 3
-    static let tabWidth: CGFloat = 190
-    static let minimumTabWidth: CGFloat = 108
-}
-
 /// The Helium logo, from resources/branding/product_logo.icon.
 struct HeliumMark: Shape {
     private static let points: [(CGFloat, CGFloat)] = [
@@ -83,47 +37,86 @@ struct TuneMark: Shape {
     }
 }
 
-/// A flat square toolbar button with Helium's 8 pt pressed highlight.
-struct BarButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.barIcon()
-            .opacity(enabled ? 1 : 0.38)
-            .background(configuration.isPressed ? Palette.highlight : .clear,
-                        in: RoundedRectangle(cornerRadius: Metrics.radius))
-    }
-}
+/// The material behind the address bar and floating buttons: Liquid Glass, or the theme's solid color.
+struct Surface: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.theme) private var theme
 
-extension View {
-    func barIcon() -> some View {
-        labelStyle(.iconOnly).font(.system(size: Metrics.icon - 1, weight: .medium))
-            .foregroundStyle(Palette.secondary)
-            .frame(width: Metrics.bar, height: Metrics.bar).contentShape(Rectangle())
-    }
-
-    /// Cuts long text off with a fade instead of an ellipsis, like tab titles in Helium.
-    func fadingTail() -> some View {
-        lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle()
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
-                }
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        if theme.kind == .glass {
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular.interactive(), in: shape)
+            } else {
+                content.background(.regularMaterial, in: shape)
+                    .overlay { shape.strokeBorder(theme.outline, lineWidth: 0.5) }
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
             }
-    }
-
-    /// Colors for lists and forms shown in sheets.
-    func heliumSheet() -> some View {
-        scrollContentBackground(.hidden).background(Palette.frame).tint(Palette.accent)
+        } else {
+            content.background(theme.field, in: shape)
+                .overlay { if theme.kind == .nothing { shape.strokeBorder(theme.outline, lineWidth: 1) } }
+        }
     }
 }
 
-/// A site icon. Without one, small icons show a globe and new tab page tiles the site's initial.
+/// Lets neighboring glass shapes blend and morph, and keeps them in one rendering pass.
+struct SurfaceGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if #available(iOS 26.0, *), theme.kind == .glass {
+            GlassEffectContainer(spacing: 6) { content }
+        } else {
+            content
+        }
+    }
+}
+
+/// An icon in the bar. It gets its own surface when the bar floats.
+struct BarIcon: ViewModifier {
+    var surface = true
+    @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        let icon = content.labelStyle(.iconOnly).font(.system(size: 18, weight: .medium))
+            .foregroundStyle(theme.text).opacity(enabled ? 1 : 0.35)
+            .frame(width: max(theme.control, 44), height: theme.control).contentShape(Rectangle())
+        if surface && !theme.docked { icon.modifier(Surface(radius: theme.control / 2)) } else { icon }
+    }
+}
+
+/// Draws a button's label as a bar or field icon, so that the whole icon area can be tapped.
+struct IconStyle<Icon: ViewModifier>: ButtonStyle {
+    let icon: Icon
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(icon).opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
+/// Dims a pressed button without changing its look.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
+/// Colors for lists and forms shown in sheets.
+struct SheetStyle: ViewModifier {
+    @Environment(\.theme) private var theme
+    func body(content: Content) -> some View {
+        content.scrollContentBackground(.hidden).background(theme.sheet).tint(theme.accent)
+            .foregroundStyle(theme.text).environment(\.font, theme.font(.body))
+    }
+}
+
+/// A site icon. Without one, small icons show a globe and large ones the site's initial.
 struct SiteIcon: View {
     let image: UIImage?
     let url: String
     var size: CGFloat = 16
+    @Environment(\.theme) private var theme
 
     var body: some View {
         Group {
@@ -131,11 +124,12 @@ struct SiteIcon: View {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: size / 8))
             } else if url.isEmpty {
-                HeliumMark().fill(Palette.secondary)
+                HeliumMark().fill(theme.secondary)
             } else if size < 24 {
-                Image(systemName: "globe").font(.system(size: size * 0.9)).foregroundStyle(Palette.secondary)
+                Image(systemName: "globe").font(.system(size: size * 0.9)).foregroundStyle(theme.secondary)
             } else {
-                Text(initial).font(.system(size: size * 0.7, weight: .semibold)).foregroundStyle(Palette.secondary)
+                Text(initial).foregroundStyle(theme.secondary)
+                    .font(theme.kind == .nothing ? .custom("Doto-Black", fixedSize: size) : .system(size: size * 0.7, weight: .semibold))
             }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }
@@ -145,7 +139,7 @@ struct SiteIcon: View {
     }
 }
 
-/// An address split the way Helium shows it: no scheme, no "www.", and a dimmed path.
+/// An address split the way Helium shows it: no scheme, no "www.", and a separate path.
 struct Address {
     let host: String
     let path: String

@@ -32,21 +32,22 @@ extension Browser {
 struct Reader: View {
     let article: Article
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(article.title).font(.largeTitle.bold())
                     Text(article.text).font(.system(.body, design: .serif)).lineSpacing(6)
-                }.foregroundStyle(Palette.text).padding(24).textSelection(.enabled)
+                }.foregroundStyle(theme.text).padding(24).textSelection(.enabled)
             }
-            .background(Palette.page)
+            .background(theme.page)
             .navigationTitle(article.id.host ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ShareLink(item: article.id) }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-        }.tint(Palette.accent)
+        }.tint(theme.accent)
     }
 }

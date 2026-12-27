@@ -3,52 +3,69 @@ import WebKit
 
 @main
 struct HeliumApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    init() { Theme.registerFonts() }
+
     var body: some Scene { WindowGroup { BrowserScreen() } }
 }
 
-struct WebSurface: UIViewRepresentable {
-    let view: WKWebView
-    func makeUIView(context: Context) -> WKWebView { view }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
 enum Panel: String, Identifiable {
-    case tabs = "Tabs", bookmarks = "Bookmarks", history = "History", settings = "Settings"
+    case bookmarks = "Bookmarks", history = "History", settings = "Settings"
     var id: String { rawValue }
 }
 
 struct BrowserScreen: View {
     @StateObject private var browser = Browser()
+    @ObservedObject private var launch = Launch.shared
+    @AppStorage(Theme.storage) private var look = Theme.Kind.helium
     @Environment(\.scenePhase) private var phase
     @State private var panel: Panel?
+    @State private var draft = ""
     @State private var editing = false
+    @State private var minimized = false
+    @State private var overview = false
     @State private var revision = 0
 
+    private var theme: Theme { .of(look) }
+
     var body: some View {
-        VStack(spacing: Metrics.padding) {
+        ZStack(alignment: .bottom) {
+            theme.page.ignoresSafeArea()
             if browser.preparing {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let web = browser.web {
-                VStack(spacing: Metrics.padding) {
-                    TabStrip(browser: browser) { panel = .tabs }
-                    Toolbar(browser: browser, web: web, editing: $editing, panel: $panel)
+                page(web).accessibilityHidden(overview)
+                BottomBar(browser: browser, web: web, draft: $draft, editing: $editing, minimized: $minimized,
+                          panel: $panel) { showTabs() }
+                    .accessibilityHidden(overview)
+                if overview {
+                    TabOverview(browser: browser, shown: $overview)
+                        .transition(.scale(scale: 1.08).combined(with: .opacity)).zIndex(1)
                 }
-                .padding(.horizontal, 6).padding(.top, 2)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .zIndex(1)
-                page(web)
             }
         }
-        .background(Palette.frame.ignoresSafeArea())
-        .tint(Palette.accent)
+        .tint(theme.accent)
         .preferredColorScheme(browser.tab.private ? .dark : nil)
         .overlay {
-            if phase != .active && browser.tab.private {
-                Palette.frame.ignoresSafeArea()
-                    .overlay(Label("Incognito", systemImage: "sunglasses.fill").foregroundStyle(Palette.text))
+            // Hides incognito pages in the app switcher.
+            if phase != .active && browser.privateCount > 0 && (browser.tab.private || overview) {
+                theme.page.ignoresSafeArea()
+                    .overlay(Label("Incognito", systemImage: "sunglasses.fill").foregroundStyle(theme.text))
             }
         }
-        .onChange(of: browser.tab.id) { editing = false }
+        .onChange(of: browser.tab.id) {
+            editing = false
+            minimized = false
+        }
+        .onChange(of: browser.web?.isLoading) { _, loading in
+            if loading == true { withAnimation(.snappy) { minimized = false } }
+        }
+        .onChange(of: launch.request) { serve() }
+        .onChange(of: browser.preparing) { serve() }
+        .sensoryFeedback(.selection, trigger: browser.tab.id)
+        .sensoryFeedback(.impact(weight: .light), trigger: overview)
+        .sensoryFeedback(.success, trigger: browser.session.bookmarks.count)
         .task(id: revision) { await browser.prepare() }
         .sheet(item: $panel) { item in
             BrowserPanel(browser: browser, panel: item) { revision += 1 }
@@ -56,35 +73,68 @@ struct BrowserScreen: View {
         .sheet(item: $browser.article) { Reader(article: $0) }
         .sheet(item: $browser.download) { file in
             VStack(spacing: 24) {
-                Image(systemName: "arrow.down.to.line").font(.largeTitle).foregroundStyle(Palette.accent)
-                Text(file.url.lastPathComponent).font(.headline)
-                ShareLink(item: file.url) { Label("Save or share", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: Metrics.radius))
+                Image(systemName: "arrow.down.to.line").font(.largeTitle).foregroundStyle(theme.accent)
+                Text(file.url.lastPathComponent).font(theme.font(.headline, .semibold))
+                ShareLink(item: file.url) {
+                    Label("Save or share", systemImage: "square.and.arrow.up").foregroundStyle(theme.onAccent)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: theme.radius))
                 Button("Discard", role: .destructive) { browser.download = nil }
-            }.padding().presentationDetents([.medium]).tint(Palette.accent).onDisappear { file.remove() }
+            }.padding().presentationDetents([.medium]).tint(theme.accent).onDisappear { file.remove() }
         }
         .alert("Helium", isPresented: Binding(get: { browser.message != nil },
                                               set: { if !$0 { browser.message = nil } })) {
             Button("OK") { browser.message = nil }
         } message: { Text(browser.message ?? "") }
+        .environment(\.theme, theme)
     }
 
-    /// The page sits in a rounded frame, slightly inset from the window, like Helium's rounded frame.
     private func page(_ web: BrowserTab) -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: Metrics.radius, topTrailingRadius: Metrics.radius)
-        return ZStack {
-            WebSurface(view: web).id(browser.tab.id)
-            if browser.url == nil && !web.isLoading {
-                if browser.tab.private { IncognitoPage() } else { NewTabPage(browser: browser) { panel = .settings } }
+        ZStack {
+            WebSurface(web: web, inset: theme.inset) { small in
+                if small != minimized { withAnimation(.snappy) { minimized = small } }
             }
-            if editing {
-                Color.clear.contentShape(Rectangle()).onTapGesture { editing = false }
-                    .accessibilityLabel("Dismiss").accessibilityAddTraits(.isButton)
-            }
+            .ignoresSafeArea()
+            // Keeps the clock readable over the page.
+            Color.clear.frame(maxHeight: .infinity).overlay(alignment: .top) { statusBar }.allowsHitTesting(false)
+            Group {
+                if editing {
+                    SearchPage(browser: browser, draft: draft) { target in
+                        editing = false
+                        browser.go(target)
+                    }
+                } else if browser.url == nil && !web.isLoading {
+                    if browser.tab.private { IncognitoPage() } else { NewTabPage(browser: browser) { browser.go($0) } }
+                }
+            }.safeAreaPadding(.bottom, theme.inset)
         }
-        .clipShape(shape)
-        .overlay { shape.stroke(Palette.outline, lineWidth: 1).allowsHitTesting(false) }
-        .padding(.horizontal, Metrics.frameInset)
-        .ignoresSafeArea(.all, edges: .bottom)
+    }
+
+    @ViewBuilder private var statusBar: some View {
+        if theme.kind == .glass {
+            Color.clear.frame(height: 0).background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+        } else {
+            Color.clear.frame(height: 0).background(theme.bar, ignoresSafeAreaEdges: .top)
+        }
+    }
+
+    private func showTabs() {
+        editing = false
+        browser.capture()
+        withAnimation(.snappy) { overview = true }
+    }
+
+    /// Carries out a request from outside the app once the tabs are ready.
+    private func serve() {
+        guard !browser.preparing, let request = launch.request else { return }
+        launch.request = nil
+        panel = nil
+        overview = false
+        switch request {
+        case .tab: browser.newTab(false)
+        case .incognito: browser.newTab(true)
+        case .search(let text):
+            if !browser.tab.url.isEmpty || browser.tab.private { browser.newTab(false) }
+            browser.go(text)
+        }
     }
 }

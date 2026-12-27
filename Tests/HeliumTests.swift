@@ -87,6 +87,35 @@ final class HeliumTests: XCTestCase {
                        ["https://www.rust-lang.org/learn", "https://example.org/"])
     }
 
+    func testThemes() {
+        XCTAssertEqual(Set(Theme.Kind.allCases.map { Theme.of($0).kind }).count, 4)
+        for font in ["Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Medium", "Doto-Black",
+                     "GoogleSansFlex-Regular", "GoogleSansFlex-Medium", "GoogleSansFlex-SemiBold"] {
+            XCTAssertNotNil(UIFont(name: font, size: 17), "\(font) is not registered")
+        }
+    }
+
+    @MainActor
+    func testSteppingThroughTabs() async throws {
+        let browser = Browser()
+        await browser.prepare()
+        browser.newTab(false)
+        let first = browser.tab.id
+        browser.step(1)
+        XCTAssertEqual(browser.tab.id, first, "An empty last tab must not open another one")
+        browser.send(["op":"visit", "id":first, "url":"https://step.example/", "title":"Step"])
+        browser.step(1)
+        XCTAssertNotEqual(browser.tab.id, first)
+        XCTAssertTrue(browser.tab.url.isEmpty)
+        browser.step(-1)
+        XCTAssertEqual(browser.tab.id, first)
+        browser.newTab(true)
+        browser.step(-1)
+        XCTAssertTrue(browser.tab.private, "Stepping must stay among incognito tabs")
+        browser.change(["op":"closePrivate"])
+        XCTAssertTrue(browser.previews.isEmpty)
+    }
+
     func testAddressDisplay() throws {
         let page = try XCTUnwrap(Address("https://www.example.org:8443/a%20b?q=1#top"))
         XCTAssertEqual(page.host, "example.org:8443")

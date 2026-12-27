@@ -11,8 +11,11 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     @Published var download: DownloadFile?
     @Published var icons: [String: UIImage] = [:]
     @Published var privateIcons: [String: UIImage] = [:]
+    /// Pictures of pages for the tab overview. Never written to disk.
+    @Published private(set) var previews: [UInt64: UIImage] = [:]
     private(set) var views: [UInt64: BrowserTab] = [:]
     private var observations: [NSKeyValueObservation] = []
+    private var titles: [UInt64: NSKeyValueObservation] = [:]
     private(set) var addons = AddOns()
     private var ephemeral = WKWebsiteDataStore.nonPersistent()
     private var files: [ObjectIdentifier: URL] = [:]
@@ -67,6 +70,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         observations.removeAll()
         for view in views.values { detach(view) }
         views.removeAll()
+        titles.removeAll()
+        previews.removeAll()
         web = nil
     }
 
@@ -85,7 +90,9 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         let ids = Set(session.tabs.map(\.id))
         for id in Array(views.keys) where !ids.contains(id) {
             if let closed = views.removeValue(forKey: id) { detach(closed) }
+            titles[id] = nil
         }
+        previews = previews.filter { ids.contains($0.key) }
         if privateCount == 0 {
             ephemeral = .nonPersistent()
             privateIcons = [:]
@@ -96,6 +103,39 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     func newTab(_ incognito: Bool, request: URLRequest? = nil) {
         change(["op": "new", "private": incognito])
         if let request { web?.load(request) }
+    }
+
+    /// Moves to a neighboring tab. Past the last one, opens a new tab like Safari does.
+    func step(_ offset: Int) {
+        let group = session.tabs.filter { $0.private == tab.private }
+        guard let index = group.firstIndex(where: { $0.id == tab.id }) else { return }
+        if group.indices.contains(index + offset) {
+            capture()
+            change(["op": "select", "id": group[index + offset].id])
+        } else if offset > 0 && !tab.url.isEmpty {
+            capture()
+            newTab(tab.private)
+        }
+    }
+
+    /// Takes a picture of the current page for the tab overview.
+    func capture() {
+        guard let view = web, view.url != nil, view.window != nil, view.bounds.width > 0 else { return }
+        let id = tab.id
+        let configuration = WKSnapshotConfiguration()
+        configuration.snapshotWidth = 360
+        view.takeSnapshot(with: configuration) { [weak self] image, _ in
+            guard let self, let image, self.views[id] === view else { return }
+            self.previews[id] = image
+        }
+    }
+
+    @objc private func pulled(_ control: UIRefreshControl) {
+        guard let view = views.values.first(where: { $0.scrollView.refreshControl === control }), view.url != nil else {
+            control.endRefreshing()
+            return
+        }
+        view.reload()
     }
 
     private func activate() {
@@ -111,7 +151,15 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         view.isFindInteractionEnabled = true
         view.navigationDelegate = self
         view.uiDelegate = self
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
+        view.scrollView.refreshControl = refresh
         views[tab.id] = view
+        let id = tab.id
+        // Some pages set their title after loading.
+        titles[id] = (view as WKWebView).observe(\.title, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.fillTitle(id) }
+        }
         if !tab.private {
             view.owner = self
             addons.controller.didOpenTab(view)
@@ -137,6 +185,13 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
                         watch(\.canGoBack), watch(\.canGoForward), watch(\.title)]
     }
 
+    private func fillTitle(_ id: UInt64) {
+        guard let view = views[id], let title = view.title, !title.isEmpty,
+              let tab = session.tabs.first(where: { $0.id == id }), tab.title.isEmpty,
+              !tab.url.isEmpty, tab.url == view.url?.absoluteString else { return }
+        send(["op": "visit", "id": id, "url": tab.url, "title": title])
+    }
+
     func go(_ text: String) {
         guard let address = send(["op":"go", "text":text]), let target = URL(string: address) else { return }
         web?.load(URLRequest(url: target))
@@ -160,6 +215,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        view.scrollView.refreshControl?.endRefreshing()
         guard let id = views.first(where: { $0.value === view })?.key, let url = view.url else { return }
         if let page = view as? BrowserTab, page.owner != nil {
             addons.controller.didChangeTabProperties([.title, .URL, .loading], for: page)
@@ -170,6 +226,7 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        view.scrollView.refreshControl?.endRefreshing()
         let e = error as NSError
         if view === web && e.code != NSURLErrorCancelled && !(e.domain == "WebKitErrorDomain" && e.code == 102) {
             message = e.localizedDescription
@@ -234,6 +291,27 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             newTab(tab.private, request: action.request)
         }
         return nil
+    }
+
+    /// Adds Helium's own choices above the system ones when a link is held.
+    func webView(_ view: WKWebView, contextMenuConfigurationForElement element: WKContextMenuElementInfo,
+                 completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
+        guard let link = element.linkURL, ["http", "https"].contains(link.scheme?.lowercased() ?? "") else {
+            completionHandler(nil)
+            return
+        }
+        let incognito = tab.private
+        completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] suggested in
+            func open(_ title: String, _ image: String, _ incognito: Bool) -> UIAction {
+                UIAction(title: title, image: UIImage(systemName: image)) { _ in
+                    self?.capture()
+                    self?.newTab(incognito, request: URLRequest(url: link))
+                }
+            }
+            var own = [open("Open in New Tab", "plus.square", incognito)]
+            if !incognito { own.append(open("Open in Incognito Tab", "sunglasses", true)) }
+            return UIMenu(children: [UIMenu(options: .displayInline, children: own) as UIMenuElement] + suggested)
+        })
     }
 
     func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse,

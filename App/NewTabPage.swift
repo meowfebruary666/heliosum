@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Helium's new tab page is only a centered grid of shortcuts, with a customize button in the corner.
+/// Helium's new tab page is only a centered grid of shortcuts. The other themes add their own header.
 struct NewTabPage: View {
     @ObservedObject var browser: Browser
-    let customize: () -> Void
+    let open: (String) -> Void
+    @Environment(\.theme) private var theme
     private let columns = 4
 
     /// Bookmarks, then recently visited sites, without repeating a site from history.
@@ -21,51 +22,97 @@ struct NewTabPage: View {
         GeometryReader { area in
             ScrollView {
                 VStack(spacing: 0) {
+                    header
                     ForEach(Array(stride(from: 0, to: pages.count, by: columns)), id: \.self) { start in
                         HStack(spacing: 0) {
                             ForEach(pages[start..<min(start + columns, pages.count)]) { tile($0) }
+                            // Safari fills rows from the leading edge.
+                            if theme.kind == .glass { Spacer(minLength: 0) }
                         }
                     }
-                }.frame(maxWidth: .infinity, minHeight: area.size.height)
+                }
+                .frame(maxWidth: 88 * CGFloat(columns))
+                .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: theme.kind == .glass ? .top : .center)
             }.scrollBounceBehavior(.basedOnSize)
         }
-        .overlay(alignment: .bottomTrailing) {
-            Button("Customize", systemImage: "pencil", action: customize)
-                .labelStyle(.iconOnly).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.secondary)
-                .frame(width: 32, height: 32).background(Palette.tile, in: Circle())
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-                .padding(.trailing, 10).padding(.bottom, 24)
+        .background { if theme.kind == .nothing { DotGrid().ignoresSafeArea() } }
+        .background(theme.page.ignoresSafeArea())
+    }
+
+    @ViewBuilder private var header: some View {
+        switch theme.kind {
+        case .glass:
+            Text("Favorites").font(.title2.bold()).foregroundStyle(theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14).padding(.top, 28).padding(.bottom, 10)
+        case .nothing:
+            TimelineView(.everyMinute) { now in
+                VStack(spacing: 6) {
+                    Text(now.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+                        .font(.custom("Doto-Black", size: 84, relativeTo: .largeTitle)).foregroundStyle(theme.text)
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    HStack(spacing: 8) {
+                        Circle().fill(theme.accent).frame(width: 7, height: 7)
+                        Text(now.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                            .font(theme.label(.footnote)).textCase(.uppercase).foregroundStyle(theme.secondary)
+                    }
+                }.accessibilityElement(children: .combine)
+            }.padding(.bottom, 40)
+        case .helium, .material:
+            EmptyView()
         }
-        .background(Palette.page)
     }
 
     private func tile(_ page: Page) -> some View {
-        Button { browser.go(page.url) } label: {
-            VStack(spacing: 10) {
-                SiteIcon(image: browser.icon(page.url), url: page.url, size: 30)
-                    .frame(width: 46, height: 46)
-                    .background(Palette.tile, in: RoundedRectangle(cornerRadius: Metrics.radius))
-                Text(page.label).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).padding(.horizontal, 6)
+        let size: CGFloat = theme.kind == .helium ? 46 : 60
+        return Button { open(page.url) } label: {
+            VStack(spacing: 8) {
+                SiteIcon(image: browser.icon(page.url), url: page.url, size: size * 0.6)
+                    .frame(width: size, height: size)
+                    .background(theme.tile, in: RoundedRectangle(cornerRadius: theme.kind == .nothing ? size / 2 : theme.tileRadius))
+                Text(page.label).font(theme.font(.caption)).foregroundStyle(theme.secondary).lineLimit(1)
+                    .padding(.horizontal, 6)
             }.frame(width: 88, height: 104).contentShape(Rectangle())
-        }.buttonStyle(TileStyle())
+        }
+        .buttonStyle(PressStyle())
+        .contextMenu {
+            Button("Open in New Tab", systemImage: "plus.square") {
+                if let url = URL(string: page.url) { browser.newTab(browser.tab.private, request: URLRequest(url: url)) }
+            }
+            if browser.session.bookmarks.contains(where: { $0.url == page.url }) {
+                Button("Remove Bookmark", systemImage: "star.slash", role: .destructive) {
+                    browser.send(["op": "remove", "url": page.url])
+                }
+            }
+        }
     }
 }
 
-private struct TileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Palette.highlight : .clear,
-                                       in: RoundedRectangle(cornerRadius: 10))
+/// Nothing's dot matrix, faint enough to read over.
+private struct DotGrid: View {
+    @Environment(\.theme) private var theme
+    var body: some View {
+        Canvas { context, size in
+            var dots = Path()
+            for x in stride(from: CGFloat(7), to: size.width, by: 14) {
+                for y in stride(from: CGFloat(7), to: size.height, by: 14) {
+                    dots.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                }
+            }
+            context.fill(dots, with: .color(theme.outline))
+        }.accessibilityHidden(true)
     }
 }
 
 struct IncognitoPage: View {
+    @Environment(\.theme) private var theme
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Image(systemName: "sunglasses.fill").font(.system(size: 34)).foregroundStyle(Palette.text)
-                    .frame(width: 72, height: 72).background(Palette.field, in: Circle())
+                Image(systemName: "sunglasses.fill").font(.system(size: 34)).foregroundStyle(theme.text)
+                    .frame(width: 72, height: 72).background(theme.tile, in: Circle())
                     .frame(maxWidth: .infinity).accessibilityHidden(true)
-                Text("You’ve gone Incognito").font(.title2).foregroundStyle(Palette.text)
+                Text("You’ve gone Incognito").font(theme.font(.title2, .medium)).foregroundStyle(theme.text)
                 Text("""
                 Helium will not save anything about your browsing in Incognito, but downloads will stick around. \
                 Your browsing won’t leave any traces on this device, and other users won’t be able to see your activity.
@@ -74,15 +121,15 @@ struct IncognitoPage: View {
                 list("Your activity might still be visible to:",
                      ["Websites you visit", "Your employer or school", "Your internet service provider"])
             }
-            .font(.subheadline).foregroundStyle(Palette.secondary).lineSpacing(3)
+            .font(theme.font(.subheadline)).foregroundStyle(theme.secondary).lineSpacing(3)
             .frame(maxWidth: 600, alignment: .leading).padding(24).padding(.top, 24)
             .frame(maxWidth: .infinity)
-        }.background(Palette.page)
+        }.background(theme.page.ignoresSafeArea())
     }
 
     private func list(_ title: String, _ items: [String]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).foregroundStyle(Palette.text)
+            Text(title).foregroundStyle(theme.text)
             ForEach(items, id: \.self) { Text("•  \($0)") }
         }
     }

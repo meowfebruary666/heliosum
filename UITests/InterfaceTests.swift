@@ -28,10 +28,10 @@ final class InterfaceTests: XCTestCase {
         XCTFail("The interface did not follow the system appearance (\(XCUIDevice.shared.appearance.rawValue))")
     }
 
-    /// Reads the strip along the left edge below the status bar, which shows only the window frame.
+    /// Reads the left edge of the new tab page or of the status bar's backdrop.
     private func isDark(_ image: UIImage) -> Bool {
         guard let screen = image.cgImage,
-              let edge = screen.cropping(to: CGRect(x: 0, y: screen.height / 4, width: 2, height: 2)) else { return false }
+              let edge = screen.cropping(to: CGRect(x: 0, y: screen.height / 40, width: 2, height: 2)) else { return false }
         let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
         context?.draw(edge, in: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -41,54 +41,99 @@ final class InterfaceTests: XCTestCase {
 
     private func open(_ text: String) {
         app.buttons["address"].tap()
-        let field = app.textFields.firstMatch
+        let field = app.textFields["field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText(text + "\n")
+    }
+
+    private func launch(_ theme: String, _ appearance: XCUIDevice.Appearance) {
+        app.launchArguments = ["-theme", theme]
+        app.launch()
+        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
+        waitForAppearance(appearance)
+    }
+
+    private func menu(_ item: String) {
+        app.buttons["Menu"].tap()
+        XCTAssertTrue(app.buttons[item].waitForExistence(timeout: 5), item)
+        app.buttons[item].tap()
     }
 
     func testLight() { walk(.light) }
     func testDark() { walk(.dark) }
 
+    /// Uses every part of the browser in one theme, then looks at the main screens in the others.
     private func walk(_ appearance: XCUIDevice.Appearance) {
         let suffix = appearance == .dark ? "dark" : "light"
-        app.launch()
-        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 20))
-        waitForAppearance(appearance)
+        launch("glass", appearance)
+        if app.buttons["Reload"].exists { menu("New Tab") }
 
         open("example.com")
-        let star = app.buttons["Bookmark This Tab"]
-        if star.waitForExistence(timeout: 20) { star.tap() }
-        XCTAssertTrue(app.buttons["Remove Bookmark"].waitForExistence(timeout: 5))
-        app.buttons["New Tab"].firstMatch.tap()
-        open("https://www.wikipedia.org/")
-        XCTAssertTrue(app.buttons["Bookmark This Tab"].waitForExistence(timeout: 20))
-        capture("page-\(suffix)")
+        XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 20))
+        app.buttons["Menu"].tap()
+        let add = app.buttons["Add Bookmark"]
+        if add.waitForExistence(timeout: 3) && add.isEnabled { add.tap() } else { app.buttons["Remove Bookmark"].tap() }
+        menu("New Tab")
+        open("https://en.wikipedia.org/wiki/Helium")
+        XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 30))
+        capture("glass-page-\(suffix)")
+
+        // Reading down shrinks the bar and moving up restores it.
+        app.webViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.buttons["minimized"].waitForExistence(timeout: 5), "The bar did not shrink")
+        capture("glass-minimized-\(suffix)")
+        app.webViews.firstMatch.swipeDown()
+        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 5), "The bar did not come back")
+
+        // Sideways moves between tabs.
+        app.buttons["address"].swipeRight()
+        let example = NSPredicate(format: "value CONTAINS 'example.com'")
+        expectation(for: example, evaluatedWith: app.buttons["address"])
+        waitForExpectations(timeout: 5)
+        app.buttons["address"].swipeLeft()
+        expectation(for: NSPredicate(format: "value CONTAINS 'wikipedia.org'"), evaluatedWith: app.buttons["address"])
+        waitForExpectations(timeout: 5)
 
         app.buttons["address"].tap()
-        app.textFields.firstMatch.typeText("exam")
-        XCTAssertGreaterThan(app.buttons.matching(identifier: "suggestion").count, 1)
-        capture("suggestions-\(suffix)")
+        app.textFields["field"].typeText("exam")
+        XCTAssertTrue(app.buttons.matching(identifier: "suggestion").element(boundBy: 1).waitForExistence(timeout: 5))
+        capture("glass-suggestions-\(suffix)")
         app.buttons["Cancel"].tap()
-
-        app.buttons["New Tab"].firstMatch.tap()
-        capture("new-tab-\(suffix)")
 
         app.buttons["Menu"].tap()
         XCTAssertTrue(app.buttons["New Incognito Tab"].waitForExistence(timeout: 5))
-        capture("menu-\(suffix)")
+        capture("glass-menu-\(suffix)")
         app.buttons["New Incognito Tab"].tap()
         XCTAssertTrue(app.staticTexts["You’ve gone Incognito"].waitForExistence(timeout: 5))
-        capture("incognito-\(suffix)")
+        capture("glass-incognito-\(suffix)")
+        menu("Close Incognito Tabs")
 
-        app.buttons["Search Tabs"].tap()
-        XCTAssertTrue(app.buttons["Close Incognito Tabs"].waitForExistence(timeout: 5))
-        capture("tabs-\(suffix)")
-        app.buttons["Close Incognito Tabs"].tap()
-        app.buttons["Done"].tap()
+        // Up opens all tabs.
+        XCTAssertTrue(app.buttons["address"].waitForExistence(timeout: 5))
+        app.buttons["address"].swipeUp()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), "Swiping up did not show the tabs")
+        capture("glass-tabs-\(suffix)")
+        app.buttons["New Tab"].firstMatch.tap()
+        capture("glass-start-\(suffix)")
+        menu("Settings")
+        XCTAssertTrue(app.buttons["Material 3"].waitForExistence(timeout: 5))
+        capture("glass-settings-\(suffix)")
 
-        app.buttons["Menu"].tap()
-        app.buttons["Settings"].tap()
-        XCTAssertTrue(app.buttons["Import Extension ZIP"].waitForExistence(timeout: 5))
-        capture("settings-\(suffix)")
+        for theme in ["helium", "nothing", "material"] {
+            app.terminate()
+            launch(theme, appearance)
+            capture("\(theme)-start-\(suffix)")
+            app.buttons["address"].swipeRight()
+            XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 30))
+            capture("\(theme)-page-\(suffix)")
+            app.buttons["address"].swipeUp()
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+            capture("\(theme)-tabs-\(suffix)")
+            // The empty tab from before is last, so the next theme starts on it.
+            app.buttons.matching(identifier: "tab").matching(NSPredicate(format: "label == 'New Tab'")).firstMatch.tap()
+            menu("Settings")
+            XCTAssertTrue(app.buttons["Material 3"].waitForExistence(timeout: 5))
+            capture("\(theme)-settings-\(suffix)")
+        }
     }
 }
