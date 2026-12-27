@@ -7,7 +7,8 @@ if (( ${sdk%%.*} < major )); then
     echo "Select Xcode with iOS $major SDK or newer." >&2
     exit 1
 fi
-# all, build (the app only), test (both appearances), light or dark (one of them), motion (animations, on video)
+# all, build (the app only), test (both appearances), light or dark (one of them), motion (animations, on video),
+# web (how popular websites are served)
 phase=${2:-all}
 args=(-project Helium.xcodeproj -scheme Helium -derivedDataPath "$PWD/build/DerivedData")
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -52,6 +53,11 @@ run() {
     xcodebuild "$@" "${args[@]}" -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" ONLY_ACTIVE_ARCH=YES || status=$?
     xcrun xcresulttool export attachments --path "$bundle" --output-path "build/Screenshots/$look" || true
 }
+if [[ "$phase" == web ]]; then
+    export TEST_RUNNER_SITES=1
+    run light build/Web.xcresult test -only-testing:HeliumTests/HeliumTests/testMobileSites -only-testing:HeliumTests/HeliumTests/testSites -only-testing:HeliumTests/HeliumTests/testPageFont
+    exit "$status"
+fi
 if [[ "$phase" == motion ]]; then
     xcodebuild build-for-testing "${args[@]}" -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES
     xcrun simctl io "$device" recordVideo --codec h264 --force build/Screenshots/motion.mp4 2> build/record.log &

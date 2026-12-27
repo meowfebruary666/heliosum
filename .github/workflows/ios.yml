@@ -23,6 +23,22 @@ jobs:
           name: Heliosum-iPhone-unsigned
           path: build/Heliosum-unsigned.ipa
           if-no-files-found: error
+  web:
+    if: contains(github.event.head_commit.message, '[web]')
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install xcodegen
+      - name: Open popular websites
+        run: bash scripts/check-ios.sh 27 web
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Screenshots-web
+          path: build/Screenshots
+          if-no-files-found: ignore
   test:
     # The slow part: only when started by hand or when the commit message asks for it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')

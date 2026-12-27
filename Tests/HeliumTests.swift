@@ -276,4 +276,67 @@ final class HeliumTests: XCTestCase {
         browser.applyPageFont()
         try await wait(for: "-apple-system")
     }
+
+    /// Websites must see Safari on an iPhone, and a page must have a phone's width from its first moment.
+    @MainActor
+    func testMobileSites() async throws {
+        let browser = Browser()
+        await browser.prepare()
+        browser.newTab(true)
+        let web = try XCTUnwrap(browser.web)
+        let page = "<meta name='viewport' content='width=device-width'><script>window.early = innerWidth</script><p>Text</p>"
+        func look() async throws -> (agent: String, early: Int, width: Int) {
+            web.loadHTMLString(page, baseURL: URL(string: "https://example.org"))
+            for _ in 0..<100 {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                if !web.isLoading, (try? await web.evaluateJavaScript("window.early")) is Int { break }
+            }
+            let agent = try await web.evaluateJavaScript("navigator.userAgent") as? String ?? ""
+            let early = try await web.evaluateJavaScript("window.early") as? Int ?? 0
+            let width = try await web.evaluateJavaScript("innerWidth") as? Int ?? 0
+            print("SITE own \(agent) early \(early) width \(width)")
+            return (agent, early, width)
+        }
+        let phone = try await look()
+        for part in ["iPhone", "Version/", "Mobile/", "Safari/"] { XCTAssertTrue(phone.agent.contains(part), phone.agent) }
+        XCTAssertEqual(CGFloat(phone.early), UIScreen.main.bounds.width, accuracy: 1)
+        XCTAssertEqual(phone.width, phone.early)
+        web.desktop = true
+        let desktop = try await look()
+        XCTAssertTrue(desktop.agent.contains("Macintosh"), desktop.agent)
+        XCTAssertFalse(desktop.agent.contains("Mobile"), desktop.agent)
+        web.desktop = false
+        let back = try await look()
+        XCTAssertEqual(back.agent, phone.agent)
+    }
+
+    /// Opens popular sites as they are served with and without Safari's name. Runs only with SITES=1.
+    @MainActor
+    func testSites() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SITES"] == "1")
+        let sites = ["https://www.google.com/search?q=helium", "https://duckduckgo.com/?q=helium", "https://www.youtube.com/",
+                     "https://www.reddit.com/", "https://www.amazon.com/", "https://github.com/", "https://www.bbc.com/",
+                     "https://www.instagram.com/", "https://x.com/", "https://discord.com/", "https://www.tiktok.com/",
+                     "https://www.roblox.com/"]
+        let script = "JSON.stringify({url: location.href.slice(0, 60), width: innerWidth, page: document.documentElement.scrollWidth, "
+            + "viewport: (document.querySelector('meta[name=viewport]') || {}).content || 'none', title: document.title.slice(0, 40)})"
+        for site in sites {
+            for named in [false, true] {
+                let configuration = WKWebViewConfiguration()
+                configuration.websiteDataStore = .nonPersistent()
+                if named { configuration.applicationNameForUserAgent = BrowserTab.agent }
+                let web = WKWebView(frame: UIScreen.main.bounds, configuration: configuration)
+                web.load(URLRequest(url: try XCTUnwrap(URL(string: site))))
+                try await Task.sleep(nanoseconds: 7_000_000_000)
+                let found = try? await web.evaluateJavaScript(script) as? String
+                print("SITE \(named ? "safari " : "default") \(site) \(found ?? "nothing")")
+                if let picture = try? await web.takeSnapshot(configuration: nil) {
+                    let shot = XCTAttachment(image: picture)
+                    shot.name = "\(URL(string: site)?.host ?? "site")-\(named ? "safari" : "default")"
+                    shot.lifetime = .keepAlways
+                    add(shot)
+                }
+            }
+        }
+    }
 }

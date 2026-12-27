@@ -151,13 +151,15 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private func activate() {
         if let existing = views[tab.id] { observe(existing); return }
         let configuration = WKWebViewConfiguration()
+        configuration.applicationNameForUserAgent = BrowserTab.agent
         configuration.allowsInlineMediaPlayback = true
         configuration.preferences.isElementFullscreenEnabled = true
         if tab.private { configuration.websiteDataStore = ephemeral }
         else { configuration.webExtensionController = addons.controller }
         PageFont.install(in: configuration.userContentController)
         if let rules = addons.rules { configuration.userContentController.add(rules) }
-        let view = BrowserTab(frame: .zero, configuration: configuration)
+        // Pages can start loading before the tab is on screen. Without a size they would not be laid out for a phone.
+        let view = BrowserTab(frame: UIScreen.main.bounds, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
         view.isFindInteractionEnabled = true
         view.navigationDelegate = self

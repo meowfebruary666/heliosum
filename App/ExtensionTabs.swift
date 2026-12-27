@@ -1,7 +1,19 @@
 import WebKit
 
 final class BrowserTab: WKWebView, WKWebExtensionTab {
-    var desktop = false
+    /// Safari's version follows the system's.
+    private static let version: String = {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "Version/\(system.majorVersion).\(system.minorVersion)"
+    }()
+    /// WebKit leaves out Safari's name. Without it, websites take the app for something other than a phone's browser.
+    static let agent = "\(version) Mobile/15E148 Safari/604.1"
+    private static let desktopAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) \(version) Safari/605.1.15"
+
+    /// Asks for desktop sites, as Safari on a Mac.
+    var desktop = false {
+        didSet { customUserAgent = desktop ? Self.desktopAgent : nil }
+    }
     weak var owner: Browser?
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { owner }
     func webView(for context: WKWebExtensionContext) -> WKWebView? { self }
