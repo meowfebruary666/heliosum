@@ -40,24 +40,11 @@ enum Store: Equatable {
         }
     }
 
-    /// Edge sends downloads to an address without encryption. Ask the same server for an encrypted connection.
-    private final class Redirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            var request = request
-            if let url = request.url, url.scheme == "http", var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                parts.scheme = "https"
-                request.url = parts.url
-            }
-            completionHandler(request)
-        }
-    }
-
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
-        return URLSession(configuration: configuration, delegate: Redirects(), delegateQueue: nil)
+        return URLSession(configuration: configuration)
     }()
 
     private func address() async throws -> URL {
@@ -88,6 +75,10 @@ enum Store: Equatable {
         let (file, response) = try await Self.session.download(from: source)
         defer { try? FileManager.default.removeItem(at: file) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
+        switch self {
+        case .chrome(let key), .edge(let key): try Signature.check(Data(contentsOf: file, options: .mappedIfSafe), id: key)
+        case .firefox: break
+        }
         return try await ExtensionFile.review(file, id: id)
     }
 

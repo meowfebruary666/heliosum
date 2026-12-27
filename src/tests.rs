@@ -136,7 +136,11 @@ fn adapts_background_pages() {
     let run = |manifest: &str| {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let options = zip::write::SimpleFileOptions::default();
-        for (name, text) in [("a/one.js", "1"), ("manifest.json", manifest), ("two.js", "2")] {
+        for (name, text) in [
+            ("a/one.js", "1"),
+            ("manifest.json", manifest),
+            ("two.js", "2"),
+        ] {
             zip.start_file(name, options).unwrap();
             zip.write_all(text.as_bytes()).unwrap();
         }
@@ -146,17 +150,35 @@ fn adapts_background_pages() {
         assert_eq!(zip.len(), 3);
         let mut read = |name: &str| {
             let mut text = String::new();
-            zip.by_name(name).unwrap().read_to_string(&mut text).unwrap();
+            zip.by_name(name)
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
             text
         };
         assert_eq!((read("a/one.js"), read("two.js")), ("1".into(), "2".into()));
         let manifest: Value = serde_json::from_str(&read("manifest.json")).unwrap();
-        (reply["adapted"] == true, manifest["background"]["persistent"].clone())
+        (
+            reply["adapted"] == true,
+            manifest["background"]["persistent"].clone(),
+        )
     };
-    assert_eq!(run(r#"{"manifest_version":2,"background":{"page":"b.html"}}"#), (true, json!(false)));
-    assert_eq!(run(r#"{"manifest_version":2,"background":{"scripts":[],"persistent":true}}"#), (true, json!(false)));
-    assert_eq!(run(r#"{"manifest_version":2,"background":{"persistent":false}}"#), (false, json!(false)));
-    assert_eq!(run(r#"{"manifest_version":3,"background":{"service_worker":"b.js"}}"#), (false, Value::Null));
+    assert_eq!(
+        run(r#"{"manifest_version":2,"background":{"page":"b.html"}}"#),
+        (true, json!(false))
+    );
+    assert_eq!(
+        run(r#"{"manifest_version":2,"background":{"scripts":[],"persistent":true}}"#),
+        (true, json!(false))
+    );
+    assert_eq!(
+        run(r#"{"manifest_version":2,"background":{"persistent":false}}"#),
+        (false, json!(false))
+    );
+    assert_eq!(
+        run(r#"{"manifest_version":3,"background":{"service_worker":"b.js"}}"#),
+        (false, Value::Null)
+    );
     assert_eq!(run(r#"{"manifest_version":2}"#), (false, Value::Null));
     std::fs::write(&path, "junk").unwrap();
     assert!(dispatch("", &json!({"op":"adapt","path":name}).to_string()).is_err());

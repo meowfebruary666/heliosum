@@ -34,10 +34,13 @@ struct Reader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     var body: some View {
-        SheetScreen(title: article.id.host ?? "Reader", done: SheetAction(title: "Done", icon: "checkmark") { dismiss() }) {
+        SheetScreen(title: "Reader", done: SheetAction(title: "Done", icon: "checkmark") { dismiss() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(article.title).font(theme.family == nil ? .largeTitle.bold() : theme.font(.title, .semibold))
+                    if let host = Address(article.id.absoluteString)?.host {
+                        Text(host).font(theme.label(.footnote)).foregroundStyle(theme.secondary)
+                    }
                     Text(article.text).font(theme.family == nil ? .system(.body, design: .serif) : theme.font(.body)).lineSpacing(6)
                     ShareLink(item: article.id) { Label("Share", systemImage: "square.and.arrow.up") }
                         .buttonStyle(ActionStyle(prominent: false))

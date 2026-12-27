@@ -45,7 +45,7 @@ Push the project to GitHub with Actions enabled. In **Actions → Build Helium f
 
 ## Extensions
 
-Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-ons and tap **Add to Helium**, or import a ZIP, CRX or XPI file in Settings. Review its access before adding it. The package is downloaded from the store directly, without cookies. WebKit decides what works: extensions that need a companion app, or browser features iPhone lacks, load only in part. Extensions are not updated automatically; add one again to update it. Private tabs exclude extensions. Changing extensions reloads tabs.
+Open an extension’s page in the Chrome Web Store, Firefox Add-ons or Edge Add-ons and tap **Add to Helium**, or import a ZIP, CRX or XPI file in Settings. Review its access before adding it. The package is downloaded from the store directly, without cookies, and the signature of Chrome and Edge packages is checked. WebKit decides what works: extensions that need a companion app, or browser features iPhone lacks, load only in part. Extensions are not updated automatically; add one again to update it. Private tabs exclude extensions. Changing extensions reloads tabs.
 
 ## Sources
 

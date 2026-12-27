@@ -101,10 +101,12 @@ private struct DialogView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text(dialog.title).font(title).foregroundStyle(theme.text).accessibilityAddTraits(.isHeader)
                 if !dialog.message.isEmpty {
-                    ViewThatFits(in: .vertical) {
-                        message
-                        ScrollView { message }
-                    }.frame(maxHeight: 360)
+                    // Websites and extensions can send very long texts.
+                    if dialog.message.count > 400 || dialog.message.filter({ $0 == "\n" }).count > 10 {
+                        ScrollView { message }.frame(height: 280)
+                    } else {
+                        message.fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if dialog.field != nil {
                     TextField("", text: $text).font(theme.font(.body)).foregroundStyle(theme.text).tint(theme.accent)

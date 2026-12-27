@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import WebKit
 @testable import Helium
 
@@ -161,6 +162,36 @@ final class HeliumTests: XCTestCase {
         XCTAssertEqual(try Store.archive(magic + Data([2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 2, 3]) + zip), zip)
         XCTAssertThrowsError(try Store.archive(magic + Data([3, 0, 0, 0, 255, 255, 255, 255, 1, 2, 3, 4])))
         XCTAssertThrowsError(try Store.archive(Data("<html>".utf8)))
+    }
+
+    /// A package signed by a key made for this test.
+    func testSignature() throws {
+        var made: Unmanaged<CFError>?
+        let secret = try XCTUnwrap(SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA,
+                                                          kSecAttrKeySizeInBits: 2048] as CFDictionary, &made))
+        let plain = try XCTUnwrap(SecKeyCopyPublicKey(secret).flatMap { SecKeyCopyExternalRepresentation($0, nil) }) as Data
+        func sized(_ data: Data) -> Data { Data([0x82, UInt8(data.count >> 8), UInt8(data.count & 255)]) + data }
+        let algorithm = Data([0x30, 13, 6, 9, 0x2A, 0x86, 0x48, 0x86, 0xF7, 13, 1, 1, 1, 5, 0])
+        let key = Data([0x30]) + sized(algorithm + Data([3]) + sized(Data([0]) + plain))
+        func field(_ number: Int, _ data: Data) -> Data {
+            func varint(_ value: Int) -> Data { value < 128 ? Data([UInt8(value)]) : Data([UInt8(value & 127 | 128)]) + varint(value >> 7) }
+            return varint(number << 3 | 2) + varint(data.count) + data
+        }
+        func number(_ value: Int) -> Data { Data((0..<4).map { UInt8(value >> (8 * $0) & 255) }) }
+        let hash = Data(SHA256.hash(data: key).prefix(16))
+        let id = hash.map { String(UnicodeScalar(97 + ($0 >> 4))) + String(UnicodeScalar(97 + ($0 & 15))) }.joined()
+        let zip = Data([0x50, 0x4B, 3, 4, 9, 9, 9])
+        let signed = field(1, hash)
+        let message = Data("CRX3 SignedData\0".utf8) + number(signed.count) + signed + zip
+        let signature = try XCTUnwrap(SecKeyCreateSignature(secret, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, nil)) as Data
+        let header = field(2, field(1, key) + field(2, signature)) + field(10000, signed)
+        let package = Data("Cr24".utf8) + number(3) + number(header.count) + header + zip
+        XCTAssertNoThrow(try Signature.check(package, id: id))
+        var changed = package
+        changed[changed.count - 1] = 8
+        XCTAssertThrowsError(try Signature.check(changed, id: id))
+        XCTAssertThrowsError(try Signature.check(package, id: "ddkjiahejlhfcafbddmgiahcphecmpfh"))
+        XCTAssertThrowsError(try Signature.check(package.prefix(60), id: id))
     }
 
     /// Downloads a real extension from each store, then installs and loads it.

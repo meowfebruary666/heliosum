@@ -182,9 +182,9 @@ struct ThemedSection<Content: View>: View {
             Section {
                 content
             } header: {
-                if let title { Text(title) }
+                if let title { Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.secondary) }
             } footer: {
-                if let footer { Text(footer) }
+                if let footer { Text(footer).font(.footnote).foregroundStyle(theme.secondary) }
             }.listRowBackground(theme.row)
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -194,7 +194,7 @@ struct ThemedSection<Content: View>: View {
                         ForEach(rows) { row in
                             let first = row.id == rows.first?.id
                             let last = row.id == rows.last?.id
-                            if !first && theme.kind != .material { Rule().padding(.horizontal, 16) }
+                            if !first && theme.kind != .material { Rule().padding(.horizontal, 16).background(theme.row) }
                             row.padding(.horizontal, 16).padding(.vertical, 8)
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                                 .background(theme.row, in: shape(first: first, last: last))
@@ -268,7 +268,7 @@ struct ChoiceRow: View {
                 Text(title).foregroundStyle(theme.text)
                 Spacer()
                 mark
-            }.frame(minHeight: 40).contentShape(Rectangle())
+            }.frame(minHeight: theme.kind == .glass ? nil : 40).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -363,7 +363,7 @@ struct SearchBox: View {
             }
         }
         .padding(.horizontal, 16).frame(height: theme.kind == .material ? 48 : 42)
-        .background(theme.kind == .nothing ? theme.page : theme.kind == .material ? theme.field : theme.tile, in: shape)
+        .background(theme.kind == .nothing ? theme.page : theme.kind == .glass ? theme.tile : theme.field, in: shape)
         .overlay { if theme.kind == .nothing { shape.strokeBorder(theme.outline, lineWidth: 1) } }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
