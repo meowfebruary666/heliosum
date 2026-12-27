@@ -17,7 +17,11 @@ extension Browser {
           .map(e => e.innerText.trim()).filter(Boolean).join("\\n\\n").slice(0, 500000);
         """
         do {
-            let result = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient)
+            let result: Any? = try await withCheckedThrowingContinuation { continuation in
+                web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { response in
+                    continuation.resume(with: response)
+                }
+            }
             guard self.web === web, web.url == url else { return }
             guard let text = result as? String, !text.isEmpty else { message = "No article found."; return }
             article = Article(id: url, title: web.title ?? url.host ?? "", text: text)
